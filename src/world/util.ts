@@ -5,7 +5,7 @@ import { worldScaleBoxUVs } from '../core/textures';
 
 export interface Interactable {
   id: string;
-  label: string;
+  label: string | (() => string);
   pos: THREE.Vector3;
   radius?: number;      // max distance (m)
   maxAngle?: number;    // max angle between look dir and target (rad)

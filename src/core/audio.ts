@@ -19,8 +19,10 @@ export class AudioEngine {
   private brownBuf: AudioBuffer | null = null;
   private listenerYaw = 0;
   private randomTimer = 2;
-  private tickInterval: number | null = null;
-  private heart: number | null = null;
+  private tickActive = false;
+  private tickTimer = 0;
+  private heartRate = 0;
+  private heartTimer = 0;
   private files = new Map<string, Howl>();
   started = false;
 
@@ -183,18 +185,13 @@ export class AudioEngine {
   crackle() { for (let i = 0; i < 6; i++) this.noise(0.05, 5000, 0.08, 'highpass', 0, 1, i * 0.07 + Math.random() * 0.04); }
 
   startTicking(on: boolean) {
-    if (this.tickInterval !== null) { clearInterval(this.tickInterval); this.tickInterval = null; }
-    if (on) this.tickInterval = window.setInterval(() => this.clockTick(), 1000);
+    this.tickActive = on;
+    if (on) this.tickTimer = 0.2;
   }
 
   setHeartbeat(rate: number) {
-    if (this.heart !== null) { clearInterval(this.heart); this.heart = null; }
-    if (rate > 0) {
-      this.heart = window.setInterval(() => {
-        this.tone(55, 38, 0.14, 'sine', 0.22);
-        setTimeout(() => this.tone(50, 35, 0.14, 'sine', 0.16), 190);
-      }, 60000 / rate);
-    }
+    this.heartRate = Math.max(0, rate);
+    if (this.heartRate > 0) this.heartTimer = 0.05;
   }
 
   // ---------- ambience ----------
@@ -222,7 +219,7 @@ export class AudioEngine {
       setTimeout(() => { layers.forEach((l) => l.stop(0)); prev.gain.disconnect(); }, 2200);
     }
     this.ambience = null;
-    if (mode === 'none' || mode === 'silence') { this.ambience = { mode, layers: [], gain: ctx.createGain() }; return; }
+    if (mode === 'none' || mode === 'silence') { return; }
 
     const master = ctx.createGain();
     master.gain.value = 0.0001;
@@ -272,9 +269,22 @@ export class AudioEngine {
     this.ambience = { mode, layers, gain: master };
   }
 
-  /** per-frame: random one-shot events inside the ambience */
-  update(dt: number): void {
-    if (!this.ctx || !this.ambience) return;
+  /** per-frame: pause-aware clock ticks, heartbeat, and random ambience one-shots */
+  update(dt: number, paused = false): void {
+    if (!this.ctx || paused) return;
+    if (this.tickActive) {
+      this.tickTimer -= dt;
+      if (this.tickTimer <= 0) { this.clockTick(); this.tickTimer = 1.0; }
+    }
+    if (this.heartRate > 0) {
+      this.heartTimer -= dt;
+      if (this.heartTimer <= 0) {
+        this.tone(55, 38, 0.14, 'sine', 0.22);
+        this.tone(50, 35, 0.14, 'sine', 0.16, 0, 0.19);
+        this.heartTimer = 60 / this.heartRate;
+      }
+    }
+    if (!this.ambience) return;
     this.randomTimer -= dt;
     if (this.randomTimer > 0) return;
     const m = this.ambience.mode;

@@ -29,7 +29,7 @@ export interface InspectOptions {
 
 export const JOURNAL_ENTRIES: [ClueId | OptionalId, string, string][] = [
   ['ticket', 'Old train ticket', 'Dahisar → Mira Road, same route as ours. Margin note: delayed ~11:00 PM.'],
-  ['register', "Watchman's register", '"Power failed. Five entered the old quarters. Bell rang at 11:30."'],
+  ['register', "Watchman's register", '"Power failed at 11:00 PM. Five entered the old quarters. Second bell rang thirty minutes later."'],
   ['photo_back', 'Photograph (reverse)', 'Meera stands in the centre. "Five came in. Four came back. Do not answer when the bell calls."'],
   ['news', 'Optional · newspaper clipping', 'A young woman vanished near the Dahisar–Mira Road tracks fifteen years ago.'],
   ['cassette', 'Optional · audio cassette', 'Five friends laughing in an empty room… then a single brass bell.'],
@@ -41,6 +41,7 @@ export class UI {
   private openModals = new Set<string>();
   private promptText: string | null = null;
   private subtitleTimer: number | null = null;
+  private toastTimer: number | null = null;
   private clockState = { h: 10, m: 0 };
   private clockResolve: ((r: { ring: boolean } | null) => void) | null = null;
   private inspectResolve: (() => void) | null = null;
@@ -50,9 +51,11 @@ export class UI {
   onRestart: () => void = () => {};
   onToTitle: () => void = () => {};
   onJournalToggle: () => void = () => {};
+  onFlashlightToggle: () => void = () => {};
 
   constructor() {
     $('btn-journal').addEventListener('click', () => this.toggleJournal());
+    $('btn-flash-hud').addEventListener('click', () => this.onFlashlightToggle());
     $('btn-close-journal').addEventListener('click', () => this.toggleJournal());
     $('btn-settings-hud').addEventListener('click', () => this.toggleSettings());
     $('btn-resume-settings').addEventListener('click', () => this.toggleSettings());
@@ -176,9 +179,11 @@ export class UI {
   toast(text: string, ms = 2600): void {
     const t = $('toast');
     t.textContent = text; t.style.opacity = '1';
-    setTimeout(() => { t.style.opacity = '0'; }, ms);
+    if (this.toastTimer !== null) clearTimeout(this.toastTimer);
+    this.toastTimer = window.setTimeout(() => { t.style.opacity = '0'; this.toastTimer = null; }, ms);
   }
 
+  setFlashButtonVisible(on: boolean): void { $('btn-flash-hud').style.display = on ? 'inline-block' : 'none'; }
   setBellBadge(on: boolean): void { $('bell-badge').style.display = on ? 'block' : 'none'; }
   updateClueCount(): void { $('clue-count').textContent = String(flags.CLUES.size); }
 
@@ -404,7 +409,7 @@ function drawClockSketch(c: HTMLCanvasElement): void {
   const ctx = c.getContext('2d')!;
   ctx.fillStyle = '#d9ccb2'; ctx.fillRect(0, 0, c.width, c.height);
   ctx.strokeStyle = '#3a2a1c'; ctx.fillStyle = '#3a2a1c'; ctx.lineWidth = 2; ctx.font = 'italic 15px Georgia'; ctx.textAlign = 'center';
-  const marks: [number, number, string][] = [[11, 0, '11:00 — train stops'], [11, 30, '11:30 — bell rings'], [12, 0, '"do not answer"']];
+  const marks: [number, number, string][] = [[11, 0, '11:00 — power failed'], [11, 30, '+30 min — bell rings'], [12, 0, '"do not answer"']];
   marks.forEach(([h, m, label], i) => {
     const cx = 110 + i * 210, cy = 62, r = 42;
     ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();

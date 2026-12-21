@@ -2,7 +2,7 @@
 // Time only advances while no modal (inspect/journal/pause) is open — so reading a clue pauses chatter (§4.3).
 import { speak, cancelSpeech } from '../core/audio';
 import type { Game } from '../game';
-import type { Line } from './script';
+import type { Line, FxName } from './script';
 
 interface Job { lines: Line[]; resolve: () => void }
 
@@ -12,7 +12,7 @@ export class Dialogue {
   private idx = 0;
   private timer = 0;
   private gap = 0;
-  onFx: (name: string) => void = () => {};
+  onFx: (name: FxName) => void = () => {};
 
   constructor(private game: Game) {}
 

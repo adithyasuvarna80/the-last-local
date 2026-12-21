@@ -379,7 +379,7 @@ export class ExteriorEnv implements Env {
     g.add(this.gust);
 
     // ---- colliders (player bounds, fence, steps)
-    phys.addBoxMinMax(-30, -1, -9.35, 30, 12, -12, F);      // facade
+    phys.addBoxMinMax(-30, -1, -9.95, 30, 12, -12, F);      // facade (aligned with ARCH_Z = -10 so steps are reachable)
     phys.addBoxMinMax(-30, -1, 8.4, 30, 12, 12, F);          // fence / tracks side
     phys.addBoxMinMax(-12, -1, -12, -9.6, 12, 12, F);        // west thicket
     phys.addBoxMinMax(9.6, -1, -12, 12, 12, 12, F);          // east thicket
@@ -437,9 +437,6 @@ export class ExteriorEnv implements Env {
       pos.needsUpdate = true; mat.opacity = Math.max(0, 0.7 - this.gustT * 0.3);
       if (this.gustT > 2.5) this.gustT = -1;
     }
-    // ruin window pulse
-    this.ruinWinGlow.material = this.ruinWinGlow.material; // keep reference stable
-    (this.ruinWinGlow.material as THREE.MeshBasicMaterial).opacity *= 1;
     // rain follows the player
     if (this.rainOn) {
       const cx = this.focus.x, cz = this.focus.z;

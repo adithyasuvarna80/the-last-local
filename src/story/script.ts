@@ -1,6 +1,20 @@
-// All dialogue, in natural Hinglish, taken from the design document (§6, §7.3, §8).
-// Edit this file to rewrite lines; `fx` names are resolved by the director.
+// All dialogue, in natural Mumbai local Hinglish.
+// `FxName` is checked at compile time against Director.fx().
 export type Speaker = 'AARAV' | 'ROHAN' | 'SANA' | 'KABIR' | 'MEERA' | 'PA ANNOUNCEMENT' | 'THE WATCHMAN';
+
+export type FxName =
+  | 'ruinFlash'
+  | 'meeraMotif'
+  | 'pa'
+  | 'strangeSound'
+  | 'whisperCue'
+  | 'ticking'
+  | 'torchUp'
+  | 'whisperName'
+  | 'watchmanL'
+  | 'watchmanC'
+  | 'watchmanR'
+  | 'friendsCall';
 
 export interface Line {
   s: Speaker;
@@ -8,170 +22,190 @@ export interface Line {
   /** seconds on screen; defaults to a reading-speed estimate */
   d?: number;
   /** named sound/camera/story effect triggered as the line starts */
-  fx?: string;
+  fx?: FxName;
 }
 
-const L = (s: Speaker, t: string, d?: number, fx?: string): Line => ({ s, t, d, fx });
+const L = (s: Speaker, t: string, d?: number, fx?: FxName): Line => ({ s, t, d, fx });
 
-// ---- Scene 1 — The Night Journey
+// ---- Scene 1 — The Night Journey (natural banter + Meera reflection anomaly)
 export const SCENE1: Line[] = [
-  L('ROHAN', 'Bhai, Mumbai local mein travel karte karte life ke saare problems solve ho jaate hain.'),
-  L('AARAV', 'Problems solve nahi hote, bas agle station tak postpone hote hain.'),
-  L('SANA', 'Tum dono ko har cheez pe joke maarna zaroori hai kya?'),
-  L('KABIR', 'Waise, ek cheez bataun? Is route pe ek jagah hai jiske baare mein log ajeeb stories bolte hain.'),
-  L('ROHAN', 'Lo, shuru ho gaya. Kabir aur uski horror documentary.'),
-  L('AARAV', 'Kya story hai?'),
-  L('KABIR', 'Dahisar aur Mira Road ke beech ek purani building hai. Bahut saalon se band. Kuch log bolte hain raat ko uski windows mein light dikhti hai.', 5.2, 'ruinFlash'),
-  L('SANA', 'Building mein light dikhi toh? Koi guard hoga, koi kaam karta hoga.'),
-  L('KABIR', 'Raat ke gyarah baje? Us jagah pe?'),
-  L('ROHAN', 'Bhoot ko bhi electricity bill bharna padta hoga.'),
-  L('MEERA', 'Wahan koi nahi jaata. Aur jo gaya hai... woh uske baare mein baat nahi karta.', 4.2),
-  L('AARAV', 'Meera, tumhe kaise pata?'),
-  L('MEERA', 'Bas pata hai. Please, us jagah ke paas bhi mat jaana.', 4.0, 'meeraMotif'),
+  L('ROHAN', 'Bhai, 11 baje ka local... aur poora dabba khaali. Birthday dinner ke baad yeh hi best ride hai.'),
+  L('AARAV', 'Bol toh raha tha fast milega. Ab Dahisar ke baad seedha Mira Road.'),
+  L('SANA', 'Accha hai shaanti hai. Kal subah 8 baje submission bhi hai, yaad hai na?'),
+  L('ROHAN', 'Sana yaar, raat ko deadline mat yaad dila.'),
+  L('KABIR', 'Ek min — selfie lo na, group wali. Meera thoda aage aa!'),
+  L('SANA', 'Wait... camera mein? Window mein dekh, Meera — teri reflection kahan hai?'),
+  L('MEERA', 'Light pad rahi hogi shayad...', 3.2),
+  L('AARAV', 'Arre, glass ganda hai, chal chhod. Vaise tu Dadar se chadhi thi ya Andheri se?', 3.8),
+  L('MEERA', 'Mujhe... main yaheen baithi thi.', 3.4),
+  L('KABIR', 'Waise, is stretch pe ek purani building aati hai. Dahisar aur Mira Road ke beech. Log bolte hain raat ko windows mein light jalti hai.', 5.4, 'ruinFlash'),
+  L('SANA', 'Toh guard hoga. Koi raat ko kaam kar raha hoga.'),
+  L('ROHAN', 'Gyarah baje? Us khandar mein? Bhoot ko bhi EMI bharna padta hai kya?'),
+  L('MEERA', 'Wahan koi nahi rehta. Please... dekhna bhi mat uski taraf.', 4.2, 'meeraMotif'),
 ];
 
 // ---- Scene 2 — The Unexpected Stop
 export const SCENE2_PA: Line[] = [
   L('PA ANNOUNCEMENT', 'Attention passengers. Due to an overhead wire failure, train services are temporarily delayed. We regret the inconvenience.', 5.2, 'pa'),
-  L('ROHAN', 'Perfect. Ab yahin ghar basa lete hain.'),
-  L('SANA', 'Kitni der ka delay hai?'),
-  L('KABIR', 'Announcement mein thirty minutes bola na?'),
-  L('AARAV', 'At least bata toh diya. Network bhi gaya kya?'),
+  L('ROHAN', 'Arre yaar... ab yahan atak gaye. Chalo badhiya hai.'),
+  L('SANA', 'Kitna time lagega? Network bhi zero aa raha hai.'),
+  L('KABIR', 'Thirty minutes lagta hai. Dekho, emergency lights bhi dim ho gayi.'),
+  L('AARAV', 'Haan... aur train poori dead silent hai.'),
 ];
 export const SCENE2_WINDOW: Line[] = [
-  L('AARAV', 'Guys... look.'),
-  L('KABIR', "That's the building. Wahi wali."),
-  L('ROHAN', 'Yeh? Isse toh renovation ki zaroorat hai, ghost ki nahi.'),
-  L('MEERA', 'Humein yahan nahi rukna chahiye.', 3.6),
+  L('AARAV', 'Guys... window se dekho.'),
+  L('KABIR', 'Wahi building hai. Exact wahi.'),
+  L('ROHAN', 'Bhai isko dekh ke toh mujhe chutti lene ka mann kar raha hai.'),
+  L('MEERA', 'Humein yahan se nikalna chahiye... ya andar mat jaana.', 3.8),
 ];
 
-// ---- Scene 3 — The Decision
+// ---- Scene 3 — The Decision (active pull toward the building)
 export const SCENE3_A: Line[] = [
-  L('SANA', 'Good call. Wait karte hain.'),
-  L('KABIR', 'Arre, door se toh dekh hi sakte hain na? Kam se kam...'),
+  L('SANA', 'Sahi decision hai, Aarav. Yahin rukte hain.'),
+  L('KABIR', 'Arre ruko — uss darwaze pe koi phone torch jala raha hai kya?'),
 ];
 export const SCENE3_B: Line[] = [
-  L('AARAV', 'Bas thoda sa dekh ke wapas aa jaayenge. Koi andar nahi jaayega.'),
-  L('ROHAN', 'Thoda sa. Haan. Bilkul.'),
-  L('SANA', "Tum log 'thoda sa' bolke hamesha problem mein padte ho."),
-  L('KABIR', 'Main keh raha hoon, yeh chance dobara nahi milega.'),
+  L('AARAV', 'Bas gate tak dekh ke aate hain. Koi andar nahi jaayega, promise.'),
+  L('ROHAN', 'Tere "bas gate tak" pe mujhe bilkul bharosa nahi hai.'),
+  L('SANA', 'Aarav, mat kar. Yeh place normal nahi lag rahi.'),
 ];
 export const SCENE3_C: Line[] = [
-  L('AARAV', 'Meera, tum bolo. Tumhe kya pata hai?'),
-  L('MEERA', 'Tum samajh nahi rahe. Wahan jo hai, woh tumhe dekh raha hai.', 4.4),
-  L('KABIR', 'Main keh raha hoon, yeh chance dobara nahi milega.'),
+  L('AARAV', 'Meera, seedha bolo. Tum itna ghabra kyun rahi ho?'),
+  L('MEERA', 'Woh jagah yaad rakhti hai, Aarav... jab hum galti se utar jaate hain.', 4.6),
+  L('SANA', 'Meera... tumhari aawaz kaamp rahi hai.'),
 ];
 export const SCENE3_END: Line[] = [
-  L('KABIR', 'Wait... upar wali window mein light dekhi? Chalo, sirf bahar se dekhte hain!', 4.4, 'strangeSound'),
+  L('KABIR', 'Suno! Bahar se koi awaaz aayi — main neeche se dekh ke aata hoon!', 4.2, 'strangeSound'),
+  L('ROHAN', 'Oye Kabir, ruk! Akela mat ja — chal Aarav, pakadte hain usko!'),
 ];
 
 // ---- Scene 4 — The Muddy Clearing and Arched Entrance
 export const SCENE4: Line[] = [
-  L('ROHAN', 'Bhai, andar sach mein jaana hai? Bahar se hi kaafi creepy hai.'),
-  L('AARAV', 'Bas entrance tak. Phir decide karenge.'),
-  L('KABIR', 'Window frames dekho... lagta hai andar sab kuch waise ka waisa pada hai.'),
-  L('SANA', 'Mujhe yeh jagah bilkul pasand nahi aa rahi.'),
-  L('MEERA', 'Agar andar gaye, toh awaaz sunke upar mat jaana.', 4.0, 'whisperCue'),
-  L('AARAV', 'Kaisi awaaz?'),
+  L('ROHAN', 'Kabir! Mil gaya toh thappad padega. Bhai, yeh jagah kitni sunsaan hai.'),
+  L('KABIR', 'Sachi koi light thi upar wali window mein. Ab band ho gayi.'),
+  L('SANA', 'Ab mil gaya na? Chalo wapas train pe.'),
+  L('AARAV', 'Bas gate tak aa gaye hain. Ek nazar dekh ke wapas chalte hain.'),
+  L('MEERA', 'Agar koi awaaz sunayi de... toh apna naam mat dena.', 4.2, 'whisperCue'),
+  L('AARAV', 'Kya matlab?'),
 ];
 
 // ---- Scene 5 — Inside the Building
 export const SCENE5: Line[] = [
-  L('ROHAN', 'Okay... abhi bhi time hai wapas jaane ka.'),
-  L('KABIR', 'Tu hi toh sabse pehle adventure bol raha tha.'),
-  L('ROHAN', 'Maine adventure bola tha, haunted property inspection nahi.'),
-  L('SANA', 'Shhh. Suno.', 2.4, 'ticking'),
-  L('AARAV', 'Sab saath mein rehna. Koi akela nahi jaayega.'),
+  L('ROHAN', 'Darwaza apne aap khul gaya... guys, abhi bhi time hai, nikalte hain.'),
+  L('KABIR', 'Relax kar, hawa se khula hoga.'),
+  L('ROHAN', 'Hawa se? Itna bhaari lakdi ka darwaza?'),
+  L('SANA', 'Chup raho. Suno.', 2.4, 'ticking'),
+  L('AARAV', 'Ticking? Ghadi toh kahin nahi hai...'),
 ];
 export const SCENE5_MEERA: Line[] = [
-  L('MEERA', 'Yahan pehle bhi log aaye the.', 3.2),
-  L('AARAV', 'Kaun log?'),
-  L('MEERA', 'Mujhe yaad nahi... sab kuch yaad nahi aata.', 4.0),
+  L('MEERA', 'Yahan pehle bhi log aaye the...', 3.2),
+  L('AARAV', 'Kaun log? Kab?'),
+  L('MEERA', 'Pura yaad nahi aata... bas itna, ki ek baar wapas nahi jaa paaye.', 4.2),
 ];
 
-// ---- Scene 6 — The Knocking Above
+// ---- Scene 6 — The Knocking Above (Kabir triggers the echo)
 export const SCENE6_A: Line[] = [
-  L('SANA', 'Guys... upar koi hai.', 3.0),
-  L('KABIR', 'Ho sakta hai koi caretaker ho.'),
-  L('ROHAN', 'Caretaker? Is building mein? Raat ke gyarah baje?'),
+  L('SANA', 'Guys... upar se aaya?'),
+  L('KABIR', 'Hello? Koi hai kya upar? Watchman?', 3.0),
+  L('ROHAN', 'Kabir! Chup kar na! Kya bula raha hai?'),
   L('AARAV', 'Kabir, torch upar maar.', 2.8, 'torchUp'),
 ];
 export const SCENE6_B: Line[] = [
-  L('ROHAN', 'Maine kuch dekha. Please bolo tum sabne bhi dekha.', 3.8),
-  L('MEERA', 'Uske peeche mat jaana. Woh chahta hai ki hum alag ho jaayein.', 4.4),
-  L('AARAV', 'Meera, tumhe uske baare mein kya pata hai?'),
-  L('MEERA', 'Woh pehle awaaz deta hai. Phir naam leta hai.', 4.0, 'whisperName'),
+  L('ROHAN', 'Bhai... wahan koi khada tha. Maine dekha — woh peeche gaya!', 4.0),
+  L('MEERA', 'Upar mat dekho. Woh bas chahta hai ki hum bikhar jaayein.', 4.2),
+  L('SANA', 'Meera, tumhe har cheez kaise pata hai?'),
+  L('MEERA', 'Kyunki...', 2.8, 'whisperName'),
 ];
 
-// ---- Scene 7 — The Old Photograph
+// ---- Scene 7 — The Old Photograph (emotional shock & denial)
 export const SCENE7: Line[] = [
-  L('AARAV', 'Guys, idhar aao... yeh photo dekho.'),
-  L('KABIR', 'Yeh building toh same hai. Lekin photo kitni purani hai?'),
-  L('SANA', 'Is ladki ko dekho...'),
-  L('ROHAN', 'Meera? Yeh tum jaisi kyun lag rahi hai?', 3.6),
-  L('MEERA', 'Photo neeche rakho, Aarav.', 3.0),
-  L('AARAV', 'Tum is jagah ko jaanti ho. Sach kya hai?'),
-  L('MEERA', 'Main tumhe bachana chahti thi.', 3.4),
-  L('SANA', 'Kis se bachana chahti thi?'),
-  L('MEERA', 'Is building se. Aur us cheez se jo abhi bhi yahin hai.', 4.4),
+  L('AARAV', 'Guys... yeh photo dekho.'),
+  L('KABIR', 'Yeh toh yahi building hai. Parchayi dekho — bahut purani photo hai.'),
+  L('SANA', 'Is beech wali ladki ko dekho...'),
+  L('ROHAN', 'Nahi... nahi bhai, yeh koi prank hai na? Meera?', 3.8),
+  L('KABIR', 'Photoshop nahi hai yaar. Paper yellow ho chuka hai, ink fade hai...'),
+  L('ROHAN', 'Main jaa raha hoon! Gate kyun band hai? Khul nahi raha!', 4.0),
+  L('SANA', 'Rohan, shant ho! Meera... yeh date pandrah saal purani hai.', 4.2),
+  L('MEERA', 'Photo neeche rakh do, Aarav. Main tum sabko yahan laana nahi chahti thi.', 4.4),
+  L('AARAV', 'Toh sach bolo! Tum kaun ho?'),
+  L('MEERA', 'Main khud samajhne ki koshish kar rahi hoon... par jab tak hum upar wala kamra nahi dekhte, koi nahi nikalega.', 5.0),
 ];
 
-// ---- Scene 8 — The Records Room Puzzle
+// ---- Scene 8 — The Records Room Puzzle (no instant answer spoil!)
 export const SCENE8: Line[] = [
-  L('KABIR', 'Yeh sab fifteen years purana hai. Aur time dekho — eleven thirty.'),
-  L('SANA', 'Train eleven baje ruki thi. Phir aadhe ghante baad bell baji.'),
-  L('AARAV', 'Toh humein bell aur clock ka connection samajhna hoga.'),
-  L('MEERA', 'Bell mat bajana. Please. Is baar nahi.', 3.6),
-  L('ROHAN', 'Is baar? Meera, tum kya chhupa rahi ho?'),
+  L('KABIR', 'Yeh teeno cheezein ek hi raat ki hain... pandrah saal pehle.'),
+  L('SANA', 'Ticket pe time hai, register mein power cut ka entry hai, aur photo ke peeche warning.'),
+  L('AARAV', 'Upar kuch khula hai... sealed room ka latch.'),
+  L('MEERA', 'Wahan ghadi hai. Aur bell bhi... please, bell ko mat chhuna.', 4.0),
+  L('ROHAN', 'Mat chhuna? Toh upar kyun bhej rahi hai humein?'),
 ];
-export const SANA_WRONG_TIME: Line[] = [L('SANA', 'Woh galat time tha... ticket, register aur photo phir se check karo. (Tab — journal)')];
+export const SANA_WRONG_TIME: Line[] = [
+  L('SANA', 'Galat time tha... ticket aur register ka duration dobara jod ke dekho. (Tab — journal)'),
+];
 export const BELL_RUNG_EARLY: Line[] = [
   L('THE WATCHMAN', 'Paanch... ab koi nahi jaayega.', 3.6, 'watchmanC'),
-  L('MEERA', 'Nahi! Tumne bell baja di... ab hum use jawab nahi de sakte. Sunno mat!', 3.8),
+  L('MEERA', 'Nahi! Tumne usko jawab de diya... ab woh humara naam gin raha hai!', 4.2),
 ];
 
-// ---- Scene 9 — Meera's Memory
+// ---- Scene 9 — Meera's Memory (consistent rules + cracked bell foreshadowing)
 export const SCENE9: Line[] = [
-  L('MEERA', 'Pandrah saal pehle... main aur mere chaar dost yahan aaye the.', 4.0),
-  L('AARAV', 'Tum? Lekin tum toh humare saath train mein thi.'),
-  L('MEERA', 'Main us raat bhi ek local se utri thi. Humne bhi socha tha bas thodi der dekh ke chale jaayenge.', 4.8),
-  L('SANA', 'Phir kya hua?'),
-  L('MEERA', 'Usne humare naam bulaye. Humne samjha koi watchman hai. Hum paanch alag ho gaye. Main bell ke paas reh gayi.', 5.4),
-  L('KABIR', 'Tum wapas nahi gayi?'),
-  L('MEERA', 'Meri body kabhi nahi mili. Par meri awaaz... yahin reh gayi.', 4.4),
-  L('ROHAN', 'Toh tum...'),
-  L('MEERA', 'Main Meera hoon. Lekin woh Meera nahi jo tumhare saath train mein baithi thi. Main us raat ki yaad hoon.', 5.4),
-  L('MEERA', 'Woh paanch log chahta hai. Jab bell bajti hai, woh group ko count karta hai. Agar hum usse jawab dein, woh humein yahin rok lega.', 6.0),
+  L('MEERA', 'Pandrah saal pehle... mere chaar dost aur main, ek local se utre the.', 4.4),
+  L('AARAV', 'Toh tum hamare saath train mein kaise...'),
+  L('MEERA', 'Jab us raat power gayi aur bell baji, sab ghabra ke bhaag gaye. Maine apna naam suna... aur peeche mud ke jawab de diya.', 5.4),
+  L('SANA', 'Isliye "chaar wapas aaye"? Sirf tum reh gayi?'),
+  L('MEERA', 'Chaar bach gaye kyunki unhone jawab nahi diya. Par ginti adhoori reh gayi... toh yeh jagah phir se paanch dhoondti hai.', 5.6),
+  L('KABIR', 'Aur photo ke peeche warning?'),
+  L('MEERA', 'Woh mera hi likha hai... ya shaayad kisi ne subah wapas aake chhoda. Mujhe bas itna pata hai — yeh raat baar-baar chal rahi hai.', 5.4),
+  L('MEERA', 'Bell uthao, Aarav. Par usko bajne mat dena.', 3.8),
 ];
 export const SCENE9_TRUST: Line[] = [
-  L('MEERA', 'Aarav... tumne mujh par bharosa kiya. Isliye bata rahi hoon — bell ko tod do, warna yeh raat phir se shuru hogi.', 5.4),
+  L('MEERA', 'Aarav... tumne train mein mujh par shak nahi kiya. Dhyan se dekho — is bell pe puraani daraar hai. Gate pe isko tod dena, taaki ginti phir kabhi poori na ho.', 6.0),
 ];
 
 // ---- Scene 10 — The Watchman Calls
 export const SCENE10: Line[] = [
   L('THE WATCHMAN', 'Tum paanchon... phir aa gaye? Aarav...', 4.0, 'watchmanL'),
   L('ROHAN', 'Aarav! Idhar! Jaldi!', 3.0, 'friendsCall'),
-  L('SANA', 'Us awaaz ke peeche mat jaana! Rohan ki awaaz yahan se aa rahi hai!', 4.0),
-  L('KABIR', 'Meera ne bola tha — woh naam lekar bulata hai!'),
-  L('MEERA', 'Mere saath raho. Uski awaaz ko jawab mat dena.', 3.6),
+  L('SANA', 'Us taraf mat ja! Rohan ki asli aawaz yahan se aa rahi hai!', 4.0),
+  L('KABIR', 'North side mat jaana — corridor phir ghuma dega!'),
+  L('MEERA', 'Bas torch dekho. Uski aawaz ko jawab mat do.', 3.6),
+];
+export const SCENE10_SANA_TRUST: Line[] = [
+  L('SANA', 'Aarav, meri sun! Jo aawaz tera naam itna dheere le rahi hai, woh fake hai — Rohan kabhi aise nahi bolta!', 4.6, 'friendsCall'),
 ];
 export const LOOPED: Line[] = [
-  L('SANA', 'Aarav! Tum wapas records room mein aa gaye! Hamari torch dekho — neeche, entrance ki taraf!', 4.6, 'friendsCall'),
+  L('SANA', 'Aarav! Tum wapas records room mein aa gaye! Seedha neeche, entrance pe hamari torch dekho!', 4.6, 'friendsCall'),
 ];
 
 // ---- Scene 11 — Final Choice
 export const SCENE11: Line[] = [
-  L('AARAV', 'Meera, chalo. Hum sab saath jaayenge.'),
-  L('MEERA', 'Main bahar nahi aa sakti. Jab tak bell ki awaaz mujhe yahan baandhe rakhti hai, main is building se nahi nikal sakti.', 5.6),
-  L('SANA', 'Toh hum kya karein?'),
-  L('MEERA', 'Is baar faisla tumhara hai.', 3.4),
+  L('AARAV', 'Meera, gate khula hai — chalo, saath nikalte hain.'),
+  L('MEERA', 'Meri jagah yahin khatam hoti hai, Aarav. Jab tak yeh bell saabit hai, main bahar nahi aa sakti.', 5.4),
+  L('SANA', 'Aur agar hum bhaag gaye?'),
+  L('MEERA', 'Toh agla train phir rukega. Faisla tumhara hai.', 3.8),
+];
+
+// ---- Optional collectible reactions
+export const OPT_NEWS_REACT: Line[] = [
+  L('KABIR', 'Pandrah saal pehle? Same stretch... Dahisar aur Mira Road ke beech. Yeh rumor nahi tha.'),
+];
+export const OPT_CASSETTE_REACT: Line[] = [
+  L('ROHAN', 'Ruk... us hassi ki aawaz... yaar woh hamare jaisi kyun lag rahi thi?'),
+];
+export const OPT_NOTE_REACT: Line[] = [
+  L('MEERA', 'Mat ginne dena, Aarav. Bas mat ginne dena.', 3.6),
+];
+
+// ---- Good Ending dawn time-dilation sting
+export const GOOD_DAWN_STING: Line[] = [
+  L('MEERA', 'Ab sab theek hai... Aarav, baaki sabko ghar le jao.', 4.2),
+  L('ROHAN', 'Ek minute... subah ho gayi? Mere phone pe 05:42 AM dikha raha hai. 47 missed calls...', 5.0),
 ];
 
 // ---- Hints (§7.3)
-export const HINT_KABIR: Line[] = [L('KABIR', 'Register mein time likha tha. Ek baar phir check karte hain?')];
-export const HINT_SANA: Line[] = [L('SANA', 'Ticket aur register dono ka time same incident se related lag raha hai.')];
-export const HINT_AARAV: Line[] = [L('AARAV', '11:00 delay. 11:30 bell. Photograph warning. Clock ko 11:30 par set karna hai... bell ko chhuye bina.', 5.0)];
-// extra exploration hints (not in the doc – added so first-time players are never stuck)
+export const HINT_KABIR: Line[] = [L('KABIR', 'Register mein power failure ke baad ka duration likha tha. Ek baar dobara check karte hain?')];
+export const HINT_SANA: Line[] = [L('SANA', 'Train delay aur register entry dono jodke dekho — kitne minute baad bell baji thi?')];
+export const HINT_AARAV: Line[] = [L('AARAV', '11:00 PM pe train ruki, aadhe ghante baad bell baji... 11:30. Aur bell chhuni nahi hai.', 5.0)];
 export const HINT_EXPLORE: Line[] = [L('SANA', 'Records room mein desk, table aur cabinet check karte hain. Kuch toh milega.')];
 export const HINT_STAIRS: Line[] = [L('ROHAN', 'Upar jaana padega na? Seedhiyan wahan hain... west side pe.')];
 
@@ -179,12 +213,12 @@ export const HINT_STAIRS: Line[] = [L('ROHAN', 'Upar jaana padega na? Seedhiyan 
 export const ENDINGS = {
   GOOD: {
     badge: 'GOOD ENDING', color: '#8fd19e', title: 'THE LAST TRAIN',
-    desc: "Aarav breaks the brass bell. The echoing count cuts off mid-note. The building's lights go out one by one, but the exit remains visible. Meera smiles for the first time and tells Aarav to take the others home. Outside, early morning light reaches the railway line and a local passes in the distance. In the window reflection, Meera is no longer there.",
+    desc: "Aarav shatters the cracked brass bell. The echoing count cuts off mid-note. The building's lights go out one by one, leaving only the open entrance. Outside, pale dawn hits the tracks — phones jump from 11:00 PM to 05:42 AM. As the first morning local passes, Meera is gone from the glass reflection.",
     quote: 'Some journeys end when we stop answering.',
   },
   BAD: {
     badge: 'BAD ENDING', color: '#d49b4b', title: 'FIVE AGAIN',
-    desc: 'The four friends reach the waiting train and laugh with relief. Then the announcement repeats. The lights flicker. A fifth seat creaks.',
+    desc: 'The four friends run back to the waiting train and laugh with relief. Then the PA announcement repeats. The lights flicker. A fifth seat creaks beside them.',
     quote: '"Agli baar... paanch poore hone chahiye."',
   },
   SECRET: {

@@ -183,6 +183,13 @@ export class Game {
   }
   setFlashlight(on: boolean): void { this.flashOn = on; this.audio.click(); }
 
+  resetQuirks(): void {
+    this.quirks.meeraVanish = false;
+    this.vanished = false;
+    this.vanishTimer = 40;
+    this.vanishBack = 0;
+  }
+
   /** Place cast members (feet positions). Missing names are hidden. */
   placeCast(p: Partial<Record<CharName, Placement>>): void {
     for (const [name, c] of Object.entries(this.cast) as [CharName, Character][]) {
@@ -267,7 +274,7 @@ export class Game {
     let last = performance.now();
     const loop = (now: number) => {
       requestAnimationFrame(loop);
-      const dt = Math.min(0.05, (now - last) / 1000);
+      const dt = Math.min(1 / 30, Math.max(0, (now - last) / 1000));
       last = now;
       try { this.update(dt); } catch (e) { console.error(e); }
     };
@@ -330,8 +337,7 @@ export class Game {
     if (this.train.group.visible) this.train.update(dt, t);
     if (this.ext.group.visible) { this.ext.focus.copy(this.camera.position); this.ext.update(dt, t); }
     if (this.bld.group.visible) {
-      this.bld.update(dt, t);
-      if (settings.reducedFlashing) this.bld.setLampMode(this.bld['lampMode'] === 'flicker' ? 'steady' : this.bld['lampMode']);
+      this.bld.update(dt, t, settings.reducedFlashing);
     }
 
     // ---- title camera / cinematic camera / player camera
@@ -339,7 +345,10 @@ export class Game {
 
     // ---- interaction prompt
     this.currentHot = this.findHot();
-    this.ui.setPrompt(this.currentHot ? this.currentHot.label : null);
+    const promptLabel = this.currentHot
+      ? (typeof this.currentHot.label === 'function' ? this.currentHot.label() : this.currentHot.label)
+      : null;
+    this.ui.setPrompt(promptLabel);
     const pulse = 0.25 + (Math.sin(t * 5) * 0.5 + 0.5) * 0.45;
     for (const h of this.hots) for (const m of h.highlight ?? []) {
       const mat = m.material as THREE.MeshStandardMaterial;
@@ -356,7 +365,7 @@ export class Game {
     const u = this.fx.u;
     u.uFear.value = this.fear; u.uMemory.value = this.memoryAmount; u.uGlitch.value = this.glitch;
     u.uDawn.value += (this.dawn - u.uDawn.value) * Math.min(1, dt * 0.5);
-    this.audio.update(dt);
+    this.audio.update(dt, paused);
 
     // flashlight
     const fl = this.flashOn && this.camMode === 'player' ? 260 : 0;

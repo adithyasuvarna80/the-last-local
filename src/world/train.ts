@@ -34,7 +34,7 @@ export class TrainEnv implements Env {
   private tubeMat: THREE.MeshBasicMaterial;
   private t = 0;
   private flashTimer = 6;
-  emptySeatCreak = false;
+  private ruinFlashBoost = 0;
 
   constructor(private phys: Physics, mats: Materials) {
     const g = this.group;
@@ -49,10 +49,15 @@ export class TrainEnv implements Env {
     mkBox(g, 3.4, 0.15, 9.4, paint, 0, 2.7, 0, { tile: 2 });
     for (const z of [-4.7, 4.7]) mkBox(g, 3.4, 2.8, 0.2, paint, 0, 1.4, z, { collide: { phys, group: F } });
 
-    // side walls with barred window openings
+    // side walls with barred window openings + central train doorway (z ∈ [-0.4, 0.4])
     const wins = [[-4.0, -2.6], [-1.8, -0.4], [0.4, 1.8], [2.6, 4.0]].map(([a0, a1]) => ({ a0, a1, y0: 1.0, y1: 2.1 }));
+    const doorOp = { a0: -0.4, a1: 0.4, y0: 0.0, y1: 2.15 };
     for (const x of [-1.6, 1.6]) {
-      wall(g, phys, F, paint, 'z', x, -4.6, 4.6, 0, 2.7, 0.18, wins, 2);
+      wall(g, phys, F, paint, 'z', x, -4.6, 4.6, 0, 2.7, 0.18, [...wins, doorOp], 2);
+      // doorway threshold & frame
+      mkBox(g, 0.22, 0.06, 0.84, metal, x, 0.03, 0, { tile: 1 });
+      // invisible doorway barrier so the player doesn't fall off the moving train
+      phys.addBox(x, 1.1, 0, 0.18, 2.2, 0.8, F);
       for (const w of wins) {
         for (const y of [1.28, 1.55, 1.82]) {
           const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, w.a1 - w.a0, 6), metal);
@@ -65,11 +70,11 @@ export class TrainEnv implements Env {
       }
     }
 
-    // benches + backrests + colliders
+    // benches + backrests + colliders (single collider covers each bench)
     for (const side of [-1, 1]) {
-      mkBox(g, 0.62, 0.07, 7.4, seatMat, side * 1.12, 0.45, 0, { collide: { phys, group: F }, tile: 1 });
+      mkBox(g, 0.62, 0.07, 7.4, seatMat, side * 1.12, 0.45, 0, { tile: 1 });
       mkBox(g, 0.58, 0.33, 7.4, paint, side * 1.12, 0.22, 0, { tile: 1 });
-      phys.addBox(side * 1.12, 0.22, 0, 0.58, 0.45, 7.4, F);
+      phys.addBox(side * 1.12, 0.24, 0, 0.62, 0.49, 7.4, F);
       mkBox(g, 0.05, 0.55, 7.4, seatMat, side * 1.44, 0.75, 0, { tile: 1 });
       // luggage rack rails
       const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 8.6, 6), metal);
@@ -165,6 +170,12 @@ export class TrainEnv implements Env {
     this.ruinGlow.material.opacity = litWindow ? 0.9 : 0;
     this.ruinLight.intensity = litWindow ? 140 : 0;
   }
+  /** Trigger the dark ruin silhouette to flash past the train windows during Scene 1. */
+  triggerRuinFlash(): void {
+    this.flashRuin.position.z = -38;
+    this.ruinFlashBoost = 1.6;
+  }
+
   get ruinWindowWorld(): THREE.Vector3 { return new THREE.Vector3(18, 14.2, -1.2); }
 
   update(dt: number, t: number): void {
@@ -180,7 +191,8 @@ export class TrainEnv implements Env {
       for (const m of this.mangroves) { m.position.z += sp * 0.9; if (m.position.z > 30) m.position.z -= 112; }
       this.flashTimer -= dt;
       if (this.flashTimer <= 0 && this.flashRuin.position.z > 40) { this.flashRuin.position.z = -90; this.flashTimer = 16; }
-      this.flashRuin.position.z += sp * 1.1;
+      this.flashRuin.position.z += sp * (this.ruinFlashBoost > 0 ? 1.8 : 1.1);
+      if (this.ruinFlashBoost > 0) this.ruinFlashBoost = Math.max(0, this.ruinFlashBoost - dt);
     }
     // light behaviour
     let k = 1;
@@ -198,6 +210,6 @@ export class TrainEnv implements Env {
   reset(): void {
     this.moving = true; this.flicker = 'steady';
     this.showRuin(false);
-    this.flashTimer = 6; this.flashRuin.position.z = -90;
+    this.flashTimer = 6; this.ruinFlashBoost = 0; this.flashRuin.position.z = -90;
   }
 }

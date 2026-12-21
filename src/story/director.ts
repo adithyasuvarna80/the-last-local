@@ -11,7 +11,7 @@ import { ARCH_Z } from '../world/exterior';
 import { Dialogue } from './dialogue';
 import { MemoryAnim } from './memory';
 import * as S from './script';
-import type { Line } from './script';
+import type { Line, FxName } from './script';
 
 class Cancelled extends Error {}
 const v3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -51,6 +51,7 @@ export class Director {
     ui.onReplay(() => void this.newGame());
     ui.onRestart = () => void this.newGame();
     ui.onToTitle = () => this.toTitle();
+    ui.onFlashlightToggle = () => g.toggleFlashlight();
     input.onJournal = () => { if (this.playing) ui.toggleJournal(); };
     input.onEscape = () => ui.escape(this.playing);
     input.onSkip = () => this.dialogue.skip();
@@ -80,10 +81,11 @@ export class Director {
     this.g.audio.startTicking(false); this.g.audio.setHeartbeat(0);
     this.g.ui.setMemoryTint(false); this.g.ui.setCinematic(false); this.g.ui.setBellBadge(false);
     this.g.memoryTarget = 0; this.g.memoryAmount = 0; this.g.glitch = 0; this.g.fearTarget = 0; this.g.baseFear = 0; this.g.fear = 0;
-    this.g.camMode = 'player'; this.g.hold = false; this.g.followOn = false; this.g.quirks.meeraVanish = false;
+    this.g.camMode = 'player'; this.g.hold = false; this.g.followOn = false; this.g.resetQuirks();
     this.g.setFlashlight(false); this.g.flashOn = false;
     this.g.controlEnabled = false; this.g.sprintAllowed = false;
     this.g.shake = 0; this.g.showAarav(false);
+    this.bellResolve = null;
     this.wm = { visible: false, life: 0, cool: 5 }; this.gazeOn = false;
     for (const c of Object.values(this.g.cast)) { c.root.userData.fixedLook = false; c.root.userData.fixedPos = false; c.frozen = false; c.fear = 0; c.setOpacity(1); }
     this.strangers?.forEach((s) => (s.root.visible = false));
@@ -105,7 +107,7 @@ export class Director {
     g.phase = 'TITLE';
     g.enterEnv('train'); g.train.reset(); g.train.setMoving(true);
     g.placeCast({});
-    g.ui.hideEnding(); g.ui.hideTitle(); g.ui.showTitle();
+    g.ui.hideEnding(); g.ui.showTitle(); g.ui.setFlashButtonVisible(false);
     g.audio.setAmbience('train');
     g.ui.fade(false, 900);
     this.titleTimer = 0; this.titleRevealed = false;
@@ -169,6 +171,7 @@ export class Director {
     const g = this.g;
     // ---- Scene 1 — The Night Journey
     g.phase = 'TRAIN_1';
+    g.ui.setFlashButtonVisible(false);
     g.enterEnv('train');
     g.train.reset(); g.train.setMoving(true);
     g.audio.setAmbience('train');
@@ -209,7 +212,7 @@ export class Director {
     g.controlEnabled = false;
     g.ui.setCinematic(true);
     const rw = g.train.ruinWindowWorld;
-    await w(g.camTo(v3(1.25, 1.52, 0.0), v3(rw.x, 11, rw.z), 2.4, 52));
+    await w(g.camTo(v3(1.38, 1.55, -1.1), v3(rw.x, 5.2, rw.z), 2.4, 54));
     await w(this.dialogue.play(S.SCENE2_WINDOW));
     this.facePoint(v3(rw.x, 11, rw.z));
     await w(g.camToPlayer(1.2));
@@ -236,6 +239,7 @@ export class Director {
   private async sceneExterior(w: ReturnType<Director['guard']>, resume = false): Promise<void> {
     const g = this.g;
     g.phase = 'EXTERIOR';
+    g.ui.setFlashButtonVisible(true);
     g.enterEnv('ext');
     g.ext.reset(); g.ext.setUpperWindowLight(true);
     g.audio.setAmbience('outdoor');
@@ -258,7 +262,7 @@ export class Director {
       await w(g.ui.fade(false, 1000));
       void this.dialogue.play(S.SCENE4);
       const A = g.cast.AARAV;
-      void A.walkTo([[0, -6.8]], 1.55);
+      const aaravWalk = A.walkTo([[0, -6.8]], 1.55);
       void g.cast.ROHAN.walkTo([[-1.6, 0], [finals.ROHAN.x, finals.ROHAN.z]], 1.45);
       void g.cast.SANA.walkTo([[-0.8, 1], [finals.SANA.x, finals.SANA.z]], 1.45);
       void g.cast.KABIR.walkTo([[1.8, 0], [finals.KABIR.x, finals.KABIR.z]], 1.4);
@@ -267,17 +271,15 @@ export class Director {
       await w(g.camTo(v3(0.5, 1.45, -5.3), () => A.root.position.clone().add(v3(0, 1.35, 0)), 5.6, 60, linear));
       // shot 2: low angle, the ruin towering in the upper frame while the group closes in
       await w(g.camTo(v3(4.6, 0.7, -3.2), () => v3(A.root.position.x * 0.5, 8.5, -9), 3.2, 58));
-      await w(g.until(() => A.root.position.z < -6.7));
-      // Aarav pauses, glances back over his shoulder — then control returns
+      await w(aaravWalk);
+      // Aarav pauses, glances back over his shoulder — then smoothly turns back toward the arch
       g.player.yaw = Math.PI; g.player.pitch = 0.03;
       A.faceTowards(0, 99, false);
       await w(g.camTo(g.eye(), g.eye().add(v3(0, 0, 5)), 1.6, 68));
       g.showAarav(false);
-      g.camMode = 'player';
       await w(g.wait(0.6));
-      const y0 = g.player.yaw;
-      for (let i = 1; i <= 20; i++) { g.player.yaw = y0 - (Math.PI * i) / 20; await w(g.wait(0.04)); }
-      g.player.yaw = 0;
+      this.facePoint(v3(0, 1.6, ARCH_Z));
+      await w(g.camToPlayer(1.0));
       g.ui.setCinematic(false);
     } else {
       g.setPlayer(0, 0, -6.8, 0, 0);
@@ -314,6 +316,7 @@ export class Director {
     await w(g.ui.fade(true, 800));
 
     g.phase = 'BUILDING';
+    g.ui.setFlashButtonVisible(true);
     g.enterEnv('bld'); g.bld.reset();
     g.audio.setAmbience('building');
     g.setPlayer(0, 0, 3.0, 0, 0);
@@ -348,6 +351,7 @@ export class Director {
   private async resumeBuilding(w: ReturnType<Director['guard']>, at: Checkpoint): Promise<void> {
     const g = this.g;
     g.phase = at === 'escape' ? 'ESCAPE' : 'BUILDING';
+    g.ui.setFlashButtonVisible(true);
     g.enterEnv('bld'); g.bld.reset();
     g.bld.applyFlags(flags);
     g.audio.setAmbience('building');
@@ -420,7 +424,7 @@ export class Director {
   // ---- hots (interactables) -------------------------------------------------
   private registerBuildingHots(): void {
     const g = this.g, b = g.bld;
-    const hot = (id: string, label: string, pos: THREE.Vector3, use: () => void, enabled?: () => boolean, hl: THREE.Mesh[] = [], radius = 2.5, maxAngle = 0.6): Hot =>
+    const hot = (id: string, label: string | (() => string), pos: THREE.Vector3, use: () => void, enabled?: () => boolean, hl: THREE.Mesh[] = [], radius = 2.5, maxAngle = 0.6): Hot =>
       ({ id, label, pos, radius, maxAngle, enabled, highlight: hl, use: () => this.fire(async () => use()) });
     const list: Hot[] = [
       hot('news', '[E] Read the damp newspaper clipping', POS.newspaper, () => this.examineOptional('news', 'Damp newspaper clipping', 'A torn local column: a young woman vanished near the Dahisar–Mira Road railway tracks fifteen years ago. The photograph is too water-stained to read.'), () => !flags.OPTIONALS.has('news'), [b.newsMesh], 2.4, 0.9),
@@ -428,9 +432,9 @@ export class Director {
       hot('drawer', '[E] Pull the half-stuck drawer', POS.drawer, () => this.useDrawer(), () => flags.chairMoved && !flags.drawerOpened, [b.drawerMesh], 2.2, 0.8),
       hot('ticket', '[E] Inspect the old train ticket', POS.ticket, () => this.examineClue('ticket', 'Old Western Line train ticket',
         'Stamped Dahisar → Mira Road, fifteen years ago. In the margin someone has scribbled the delay: “~11:00 PM”.'), () => flags.drawerOpened && !flags.CLUES.has('ticket'), [b.ticketMesh], 2.2, 0.9),
-      hot('photo', flags.clothLifted ? '[E] Examine the old photograph' : '[E] Lift the dusty cloth', POS.table, () => this.usePhoto(), () => !flags.CLUES.has('photo_back') || !this.photoSeen, [b.photoMesh, b.clothMesh], 2.6, 0.9),
+      hot('photo', () => (flags.clothLifted ? '[E] Examine the old photograph' : '[E] Lift the dusty cloth'), POS.table, () => this.usePhoto(), () => !flags.CLUES.has('photo_back') || !this.photoSeen, [b.photoMesh, b.clothMesh], 2.6, 0.9),
       hot('register', "[E] Read the watchman's register", POS.register, () => this.examineClue('register', "Watchman's register",
-        'A damp ink entry, dated fifteen years ago: “Power failed. Five entered the old quarters. Bell rang at 11:30.”'), () => !flags.CLUES.has('register'), [b.registerMesh], 2.6, 0.9),
+        'A damp ink entry, dated fifteen years ago: “Power failed at 11:00 PM. Five entered the old quarters. Second bell rang thirty minutes later.”'), () => !flags.CLUES.has('register'), [b.registerMesh], 2.6, 0.9),
       hot('cassette', '[E] Play the old audio cassette', POS.cassette, () => { g.audio.bell(0.3); this.examineOptional('cassette', 'Old audio cassette', 'You press play: a few seconds of five friends laughing softly in an empty room… followed by a single brass bell.'); }, () => !flags.OPTIONALS.has('cassette'), [b.cassetteMesh], 2.4, 0.9),
       hot('note', "[E] Read Meera's handwritten note", POS.note, () => this.examineOptional('note', "Meera's handwritten note", '“If you can hear me, do not let him count you.”'), () => !flags.OPTIONALS.has('note') && flags.sealedUnlocked, [b.noteMesh], 2.4, 0.9),
       hot('sealed', '[E] Try the sealed door', POS.sealedDoor, () => { g.audio.knock(0.1); g.ui.toast('Locked. A latch inside is waiting for evidence — search the records room.'); }, () => !flags.sealedUnlocked, [], 3.0, 0.9),
@@ -451,16 +455,26 @@ export class Director {
   private async examineOptional(id: OptionalId, title: string, body: string): Promise<void> {
     const g = this.g;
     g.audio.paper();
+    const isNew = !flags.OPTIONALS.has(id);
     flags.OPTIONALS.add(id);
     progress.idleSeconds = 0;
-    g.ui.toast(`Journal updated — memory ${flags.OPTIONALS.size}/3`);
+    if (isNew) {
+      g.ui.toast(`Journal updated — memory ${flags.OPTIONALS.size}/3`);
+      saveCheckpoint('building');
+    }
     await g.ui.inspect({ title, body: `${body}\n\n(Added to Journal)` });
+    if (isNew) {
+      const react = id === 'news' ? S.OPT_NEWS_REACT : id === 'cassette' ? S.OPT_CASSETTE_REACT : S.OPT_NOTE_REACT;
+      void this.dialogue.play(react);
+    }
   }
   private addClue(id: ClueId): void {
+    if (flags.CLUES.has(id)) return;
     flags.CLUES.add(id);
     this.g.ui.updateClueCount();
     this.g.ui.toast(`Journal updated — evidence ${flags.CLUES.size}/3`);
     progress.idleSeconds = 0; progress.hintLevel = 0; this.hint.explore = 0;
+    saveCheckpoint('building');
   }
 
   private async useDrawer(): Promise<void> {
@@ -556,7 +570,6 @@ export class Director {
     g.ui.setCinematic(false);
     g.controlEnabled = true;
     this.setObj('SCENE 9 — MEERA\'S MEMORY', 'Take the brass bell from the pedestal.');
-    g.setHots(g.hots); // keep registrations
     this.registerBuildingHots();
     const bellTaken = new Promise<void>((resolve) => { this.bellResolve = resolve; });
     if (!flags.hasBell) await w(bellTaken);
@@ -578,19 +591,19 @@ export class Director {
     g.phase = 'ESCAPE';
     g.sprintAllowed = true; g.followOn = false;
     g.bld.setLampMode('flicker');
-    g.bld.beacon.intensity = 55; g.bld.exitGlow.intensity = 10;
+    g.bld.beacon.intensity = flags.SANA_TRUST ? 85 : 55; g.bld.exitGlow.intensity = 10;
     g.fearTarget = 0.35; g.baseFear = 0.3;
     saveCheckpoint('escape');
     g.placeCast({
-      ROHAN: { x: -0.9, z: 4.3, ry: Math.PI, light: 60 }, SANA: { x: 0.9, z: 4.4, ry: Math.PI, light: 60 },
+      ROHAN: { x: -0.9, z: 4.3, ry: Math.PI, light: 60 }, SANA: { x: 0.9, z: 4.4, ry: Math.PI, light: flags.SANA_TRUST ? 80 : 60 },
       KABIR: { x: -0.1, z: 4.7, ry: Math.PI, light: 60 }, MEERA: { x: 1.3, z: 3.0, ry: Math.PI },
     });
     for (const n of ['ROHAN', 'SANA', 'KABIR', 'MEERA'] as CharName[]) { g.cast[n].root.userData.fixedPos = true; g.cast[n].root.userData.fixedLook = true; g.cast[n].lookAt = v3(0, 1.6, -8); }
     this.setObj('SCENE 10 — THE WATCHMAN CALLS', 'Reach the entrance together. Follow your friends’ calls and flashlight — not the voice from the walls. (Shift: jog)');
     this.registerBuildingHots();
-    this.calls = { friends: 3, watchman: 6, ping: 2, strong: false };
-    this.triggers.push({ id: 'loop', done: flags.corridorLooped, test: () => g.phase === 'ESCAPE' && !flags.corridorLooped && g.player.feet.y < 1 && g.player.feet.z < -14.6 && Math.abs(g.player.feet.x) < 3.2, fn: () => this.fire(() => this.loopBack()) });
-    void this.dialogue.play(S.SCENE10);
+    this.calls = { friends: 3, watchman: 6, ping: 2, strong: flags.SANA_TRUST };
+    this.triggers = [{ id: 'loop', done: flags.corridorLooped, test: () => g.phase === 'ESCAPE' && !flags.corridorLooped && g.player.feet.y < 1 && g.player.feet.z < -14.6 && Math.abs(g.player.feet.x) < 3.2, fn: () => this.fire(() => this.loopBack()) }];
+    void this.dialogue.play(flags.SANA_TRUST ? [...S.SCENE10, ...S.SCENE10_SANA_TRUST] : S.SCENE10);
     await w(g.until(() => g.phase !== 'ESCAPE'));
   }
 
@@ -660,7 +673,7 @@ export class Director {
     const m = g.cast.MEERA;
     m.fear = 0; m.root.userData.fixedLook = true; m.lookAt = g.eye();
     g.audio.meeraMotif();
-    await w(this.dialogue.play([{ s: 'MEERA', t: 'Ab sab theek hai... Aarav, baaki sabko ghar le jao.', d: 4.2 }]));
+    await w(this.dialogue.play([S.GOOD_DAWN_STING[0]]));
     await w(g.ui.fade(true, 1400));
     // dawn at the railway line
     g.enterEnv('ext', 'dawn'); g.ext.reset(); g.ext.setMood('dawn'); g.ext.setUpperWindowLight(false);
@@ -677,6 +690,7 @@ export class Director {
     g.cast.MEERA.root.userData.fixedLook = true; g.cast.MEERA.lookAt = v3(0, 1.6, 3); g.cast.MEERA.setOpacity(0.55);
     g.camSet(v3(2.4, 1.35, 5.2), v3(-0.4, 1.5, 0.5), 54);
     await w(g.ui.fade(false, 1600));
+    void this.dialogue.play([S.GOOD_DAWN_STING[1]]);
     await w(g.camTo(v3(1.0, 1.5, 4.0), v3(-0.2, 2.0, 8), 6, 54, easeOut));
     g.ext.startTrainPass(); g.audio.trainPass(7);
     void g.camTo(v3(0.2, 1.5, 3.0), v3(-4 + 0, 2.4, 13.5), 8, 50, linear);
@@ -753,7 +767,8 @@ export class Director {
     g.ui.setCinematic(true);
     g.camSet(v3(0, 1.45, 3.0), v3(0, 1.2, -1), 62);
     await w(g.ui.fade(false, 1000));
-    this.fire(async () => { let k = 0; while (this.run && this.strangers?.[0].root.visible) { this.strangers.forEach((s, i) => (s.talking = i === k % 4)); k++; await w(g.wait(1.1)); } });
+    const myRun = this.run;
+    this.fire(async () => { let k = 0; while (this.run === myRun && this.strangers?.[0].root.visible) { this.strangers.forEach((s, i) => (s.talking = i === k % 4)); k++; await w(g.wait(1.1)); } });
     await w(g.wait(2.5));
     await w(g.camTo(v3(-0.4, 1.5, 0.0), v3(1.6, 1.5, 0.4), 4, 58));
     g.audio.setAmbience('silence');
@@ -783,9 +798,10 @@ export class Director {
   }
 
   // ------------------------------------------------------------------ per-frame
-  private fx(name: string): void {
+  private fx(name: FxName): void {
     const g = this.g, a = g.audio;
     switch (name) {
+      case 'ruinFlash': g.train.triggerRuinFlash(); a.knock(0.06, 0.7); break;
       case 'meeraMotif': a.meeraMotif(); break;
       case 'pa': a.paChime(); break;
       case 'ticking': a.startTicking(true); break;
@@ -796,7 +812,12 @@ export class Director {
       case 'watchmanL': a.watchmanVoice(-0.8, 1); g.shake = 0.2; break;
       case 'watchmanC': a.watchmanVoice(0, 1); break;
       case 'watchmanR': a.watchmanVoice(0.8, 1); break;
-      default: break;
+      case 'friendsCall': {
+        const bx = g.bld.beacon.position.x, bz = g.bld.beacon.position.z;
+        const pan = a.panFor(bx - g.player.feet.x, bz - g.player.feet.z);
+        a.tone(660, 520, 0.22, 'triangle', 0.1, pan);
+        break;
+      }
     }
   }
 

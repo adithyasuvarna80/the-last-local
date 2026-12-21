@@ -66,12 +66,13 @@ body.cinematic #hud #objective-box, body.cinematic #hud #hud-top-right { opacity
   font-size: 13px; font-weight: 600; display: none; white-space: nowrap;
 }
 #subtitle-box {
-  position: absolute; bottom: 26px; left: 50%; transform: translateX(-50%);
+  position: absolute; bottom: 26px; left: 50%; transform: translateX(-50%); z-index: 35;
   width: min(760px, 92vw); text-align: center;
   background: rgba(5, 8, 14, 0.82); border: 1px solid rgba(160, 175, 195, 0.22);
   border-radius: 8px; padding: 12px 20px; backdrop-filter: blur(4px);
   opacity: 0; transition: opacity 0.25s ease; --sub-scale: 1;
 }
+body.cinematic #subtitle-box { bottom: max(26px, 12vh); }
 #sub-speaker { font-size: calc(11px * var(--sub-scale)); font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; margin-bottom: 4px; }
 #sub-text { font-family: Georgia, serif; font-size: calc(17px * var(--sub-scale)); line-height: 1.45; color: #f2ebe0; }
 #toast {

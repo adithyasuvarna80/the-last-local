@@ -42,7 +42,7 @@ export const POS = {
 
 export class BuildingEnv implements Env {
   group = new THREE.Group();
-  lamps: { light: THREE.PointLight; base: number; flicker: number }[] = [];
+  lamps: { light: THREE.PointLight; base: number; initialBase: number; flicker: number }[] = [];
   hemi: THREE.HemisphereLight;
   exitGlow: THREE.PointLight;
   beacon: THREE.PointLight;
@@ -73,7 +73,6 @@ export class BuildingEnv implements Env {
   private chairCollider: any = null;
   private sealedCollider: any = null;
   private shadowAnim: { path: THREE.Vector3[]; speed: number; t: number } | null = null;
-  private wasMeshes: THREE.Mesh[] = [];
   private drips: { pos: THREE.Vector3; t: number; mesh: THREE.Mesh }[] = [];
   private shafts: THREE.Mesh[] = [];
   private frameProp: THREE.Mesh | null = null;
@@ -119,20 +118,40 @@ export class BuildingEnv implements Env {
     wall(g, phys, B, plaster, 'x', -13.0, 3.3, 11.3, Y3 - 0.2, YT, 0.4, [], 3);
     wall(g, phys, B, plaster, 'x', -2.8, 3.3, 11.3, Y3 - 0.2, YT, 0.4, [], 3);
 
-    // ---- stairs (every step is a Rapier collider; player auto-steps) -----
+    // ---- stairs (visible discrete steps + smooth invisible ramp colliders for effortless climbing) -----
     const stairMat = withRepeat(mats.concrete, 1, 1);
     for (let i = 0; i < STEPS; i++) {
       const topA = (i + 1) * RISE;
-      mkBox(g, 2.8, topA, 0.5, stairMat, -1.9, topA / 2, -7.25 - i * 0.5, { collide: col, tile: 1.6 });
+      mkBox(g, 2.8, topA, 0.5, stairMat, -1.9, topA / 2, -7.25 - i * 0.5, { tile: 1.6 });
       const topB = Y2 + (i + 1) * RISE;
-      mkBox(g, 2.8, topB, 0.5, stairMat, 1.9, topB / 2, -13.75 + i * 0.5, { collide: col, tile: 1.6 });
+      mkBox(g, 2.8, topB, 0.5, stairMat, 1.9, topB / 2, -13.75 + i * 0.5, { tile: 1.6 });
     }
+    const stairRun = 7.0;
+    const rampLen = Math.hypot(stairRun, Y2);
+    const rampThick = 0.2;
+    const slope = Math.atan2(Y2, stairRun);
+    // Flight A (west): rises going north (-Z), y 0 -> Y2. Top surface meets (z=-7,y=0) and (z=-14,y=Y2).
+    phys.addRamp(
+      -1.9,
+      Y2 / 2 - Math.cos(slope) * (rampThick / 2),
+      -10.5 - Math.sin(slope) * (rampThick / 2),
+      2.8, rampThick, rampLen, slope, B,
+    );
+    // Block walking inside the solid underside of Flight A from the north hall.
+    phys.addBox(-1.9, Y2 / 2, -14.0, 2.8, Y2, 0.25, B);
+    // Flight B (east): rises going south (+Z), y Y2 -> Y3. Top surface meets (z=-14,y=Y2) and (z=-7,y=Y3).
+    phys.addRamp(
+      1.9,
+      Y2 + Y2 / 2 - Math.cos(slope) * (rampThick / 2),
+      -10.5 + Math.sin(slope) * (rampThick / 2),
+      2.8, rampThick, rampLen, -slope, B,
+    );
     // railings: invisible full-height colliders + visible rails
     const railMat = mats.rust;
     phys.addBox(-0.5, 2.8, -10.5, 0.1, 5.6, 7.0, B);                // A east side
     phys.addBox(0.5, Y2 + 2.8, -10.5, 0.1, 5.6, 7.0, B);            // B west side (above F2 level)
     phys.addBox(0.0, Y2 + 1.0, -14.0, 1.0, 2.0, 0.1, B);            // platform edge between flights
-    phys.addBox(-1.5, Y3 + 1.0, -7.0, 4.0, 2.0, 0.1, B);            // F3 north edge
+    phys.addBox(-1.6, Y3 + 1.0, -7.0, 3.8, 2.0, 0.1, B);            // F3 north edge (trimmed slightly so Flight B exits cleanly)
     const rail = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => {
       const a = new THREE.Vector3(x0, y0, z0), b = new THREE.Vector3(x1, y1, z1);
       const len = a.distanceTo(b);
@@ -215,7 +234,7 @@ export class BuildingEnv implements Env {
       const h = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.2, 0.18, 10), lampMat); h.position.set(x, y + 0.2, z); g.add(h);
       const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.8, 4), mats.steel); cord.position.set(x, y + 0.7, z); g.add(cord);
       const l = new THREE.PointLight(color, intensity, dist, 2); l.position.set(x, y, z); g.add(l);
-      this.lamps.push({ light: l, base: intensity, flicker });
+      this.lamps.push({ light: l, base: intensity, initialBase: intensity, flicker });
       return l;
     };
     hang(0, 3.3, -1.5, 0xb8d9c4, 26, 1);      // hall front
@@ -235,27 +254,28 @@ export class BuildingEnv implements Env {
     const rl = glowSprite(0xff9838, 2.2, 0.9); rl.position.set(6, 5, 20); g.add(rl);
     const farTrain = new THREE.Mesh(new THREE.BoxGeometry(18, 3, 3), new THREE.MeshBasicMaterial({ color: 0x9ecdbf })); farTrain.position.set(-6, 2.2, 21); farTrain.scale.y = 0.35; farTrain.position.y = 2.7; g.add(farTrain);
 
-    // ---- landing: stopped wall clock (decorative, reads 3:15) ---------------------
+    // ---- landing: stopped wall clock (matches the 11:00 PM power failure) ---------------------
     const deco = textPlane(0.6, 0.6, (ctx, W, H) => {
       ctx.fillStyle = '#c9bb9a'; ctx.beginPath(); ctx.arc(W / 2, H / 2, W / 2 - 4, 0, 7); ctx.fill();
       ctx.strokeStyle = '#2a2018'; ctx.lineWidth = 8; ctx.stroke();
       for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; ctx.beginPath(); ctx.moveTo(W / 2 + Math.cos(a) * W * 0.38, H / 2 + Math.sin(a) * H * 0.38); ctx.lineTo(W / 2 + Math.cos(a) * W * 0.45, H / 2 + Math.sin(a) * H * 0.45); ctx.stroke(); }
-      ctx.lineWidth = 10; ctx.beginPath(); ctx.moveTo(W / 2, H / 2); ctx.lineTo(W / 2 + W * 0.2, H / 2 - 40); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(W / 2, H / 2); ctx.lineTo(W / 2 + 10, H / 2 - H * 0.36); ctx.stroke();
+      ctx.lineWidth = 10; ctx.beginPath(); ctx.moveTo(W / 2, H / 2); ctx.lineTo(W / 2 - W * 0.14, H / 2 - H * 0.24); ctx.stroke(); // 11
+      ctx.lineWidth = 7; ctx.beginPath(); ctx.moveTo(W / 2, H / 2); ctx.lineTo(W / 2, H / 2 - H * 0.36); ctx.stroke(); // :00
+      ctx.strokeStyle = 'rgba(0,0,0,0.45)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(W * 0.22, H * 0.18); ctx.lineTo(W * 0.52, H * 0.5); ctx.lineTo(W * 0.4, H * 0.85); ctx.stroke();
     });
     deco.position.set(0, Y2 + 2.4, -20.27); g.add(deco);
 
     // ---- records room (F2 west) ----------------------------------------------------
     const ry = Y2;
-    // desk with register + dead lamp
-    const desk = mkBox(g, 1.9, 0.08, 0.9, mats.wood, -6.6, ry + 0.78, -19.8, { collide: col, tile: 1 });
+    // desk with register + dead lamp (single collider covers the desk volume)
+    mkBox(g, 1.9, 0.08, 0.9, mats.wood, -6.6, ry + 0.78, -19.8, { tile: 1 });
     for (const [dx, dz] of [[-0.85, -0.38], [0.85, -0.38], [-0.85, 0.38], [0.85, 0.38]]) mkBox(g, 0.07, 0.78, 0.07, mats.wood, -6.6 + dx, ry + 0.39, -19.8 + dz, { tile: 1 });
-    phys.addBox(-6.6, ry + 0.4, -19.8, 1.9, 0.8, 0.9, B);
+    phys.addBox(-6.6, ry + 0.41, -19.8, 1.9, 0.82, 0.9, B);
     this.registerMesh = mkBox(g, 0.42, 0.05, 0.32, new THREE.MeshStandardMaterial({ color: 0x5a3a24, roughness: 0.7 }), -6.4, ry + 0.84, -19.6, { tile: 1, cast: false });
     this.registerMesh.rotation.y = 0.3;
     const deadLamp = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 0.3, 8, 1, true), mats.rust); deadLamp.position.set(-7.3, ry + 0.97, -19.9); deadLamp.rotation.z = 0.3; g.add(deadLamp);
-    // table with a dusty cloth over the photograph
-    mkBox(g, 1.4, 0.07, 0.9, mats.wood, -8.2, ry + 0.75, -14.9, { collide: col, tile: 1 });
+    // table with a dusty cloth over the photograph (single collider covers the table volume)
+    mkBox(g, 1.4, 0.07, 0.9, mats.wood, -8.2, ry + 0.75, -14.9, { tile: 1 });
     for (const [dx, dz] of [[-0.62, -0.38], [0.62, -0.38], [-0.62, 0.38], [0.62, 0.38]]) mkBox(g, 0.07, 0.75, 0.07, mats.wood, -8.2 + dx, ry + 0.37, -14.9 + dz, { tile: 1 });
     phys.addBox(-8.2, ry + 0.4, -14.9, 1.4, 0.8, 0.9, B);
     this.photoMesh = mkBox(g, 0.36, 0.015, 0.27, new THREE.MeshStandardMaterial({ map: photoTex, roughness: 0.9, color: 0x998877 }), -8.2, ry + 0.8, -14.9, { tile: 1, cast: false });
@@ -306,8 +326,8 @@ export class BuildingEnv implements Env {
     cphoto.rotation.y = -Math.PI / 2; cphoto.position.set(10.88, sy + 1.9, -5.4); g.add(cphoto);
     this.noteMesh = mkBox(g, 0.28, 0.01, 0.22, new THREE.MeshStandardMaterial({ color: 0xe8d9b8, roughness: 0.9 }), POS.note.x, sy + 0.02, POS.note.z, { tile: 1, cast: false });
     this.noteMesh.rotation.y = 1.0;
-    // old table + stools in the sealed room
-    mkBox(g, 1.6, 0.07, 0.8, mats.wood, 6.2, sy + 0.72, -4.6, { collide: col, tile: 1 }); phys.addBox(6.2, sy + 0.4, -4.6, 1.6, 0.8, 0.8, B);
+    // old table + stools in the sealed room (single collider)
+    mkBox(g, 1.6, 0.07, 0.8, mats.wood, 6.2, sy + 0.72, -4.6, { tile: 1 }); phys.addBox(6.2, sy + 0.4, -4.6, 1.6, 0.8, 0.8, B);
 
     // ---- the unseen ----------------------------------------------------------------------
     this.watchman = createWatchman(); g.add(this.watchman);
@@ -375,14 +395,13 @@ export class BuildingEnv implements Env {
   setLampMode(mode: 'steady' | 'flicker' | 'dim' | 'off'): void { this.lampMode = mode; }
   lampMode: 'steady' | 'flicker' | 'dim' | 'off' = 'flicker';
 
-  update(dt: number, t: number): void {
+  update(dt: number, t: number, reducedFlashing = false): void {
     // lamps
-    const reduce = false;
     for (const l of this.lamps) {
       let k = 1;
       if (this.lampMode === 'off') k = 0;
       else if (this.lampMode === 'dim') k = 0.35;
-      else if (this.lampMode === 'flicker' && !reduce) {
+      else if (this.lampMode === 'flicker' && !reducedFlashing) {
         const f = Math.sin(t * 17 + l.base) > 0.9 - l.flicker * 0.15 ? 0.25 : 1;
         k = f * (0.92 + Math.sin(t * 3 + l.base) * 0.08);
       }
@@ -395,7 +414,15 @@ export class BuildingEnv implements Env {
     this.sealedAngle += (this.sealedTarget - this.sealedAngle) * Math.min(1, dt * 2.2);
     this.sealedPivot.rotation.y = -this.sealedAngle;
     // props
-    if (this.chairAnim > 0) { this.chairMesh.position.lerp(new THREE.Vector3(this.chairTarget.x, this.chairTarget.y, this.chairTarget.z), Math.min(1, dt * 2.2)); this.chairMesh.rotation.y += dt * 0.6; }
+    if (this.chairAnim > 0) {
+      const target = new THREE.Vector3(this.chairTarget.x, this.chairTarget.y, this.chairTarget.z);
+      this.chairMesh.position.lerp(target, Math.min(1, dt * 2.2));
+      this.chairMesh.rotation.y += dt * 0.6;
+      if (this.chairMesh.position.distanceTo(target) < 0.02) {
+        this.chairMesh.position.copy(target);
+        this.chairAnim = 0;
+      }
+    }
     this.drawerMesh.position.x += ((-9.85 + this.drawerTarget) - this.drawerMesh.position.x) * Math.min(1, dt * 3);
     if (this.drawerTarget > 0) this.ticketMesh.position.x = this.drawerMesh.position.x + 0.05;
     if (this.clothAnim > 0) {
@@ -459,6 +486,7 @@ export class BuildingEnv implements Env {
     this.bellMesh.visible = true; this.setClockTime(10, 0);
     this.watchman.visible = false; this.shadowFigure.visible = false; this.shadowAnim = null;
     this.beacon.intensity = 0; this.exitGlow.intensity = 0; this.lampMode = 'flicker';
+    for (const l of this.lamps) { l.base = l.initialBase; l.light.intensity = l.initialBase; }
     if (this.frameProp) { this.group.remove(this.frameProp); this.frameProp = null; this.phys.clearDynamics(); }
   }
 }

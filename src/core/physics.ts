@@ -43,9 +43,9 @@ export class Physics {
     );
     this.controller = this.world.createCharacterController(0.02);
     this.controller.setUp({ x: 0, y: 1, z: 0 });
-    this.controller.enableAutostep(0.42, 0.12, false);
-    this.controller.enableSnapToGround(0.35);
-    this.controller.setMaxSlopeClimbAngle((50 * Math.PI) / 180);
+    this.controller.enableAutostep(0.28, 0.1, false);
+    this.controller.enableSnapToGround(0.45);
+    this.controller.setMaxSlopeClimbAngle((55 * Math.PI) / 180);
     this.controller.setMinSlopeSlideAngle((60 * Math.PI) / 180);
     this.controller.setSlideEnabled(true);
   }
@@ -69,6 +69,15 @@ export class Physics {
 
   addCylinder(cx: number, cy: number, cz: number, radius: number, height: number, group: Group): RAPIER.Collider {
     const desc = RAPIER.ColliderDesc.cylinder(height / 2, radius).setTranslation(cx, cy, cz).setCollisionGroups(groups(group, 0xffff));
+    return this.world.createCollider(desc);
+  }
+
+  /** Rotated box collider around the X axis (smooth ramp for stairs). */
+  addRamp(cx: number, cy: number, cz: number, w: number, thick: number, len: number, rotX: number, group: Group): RAPIER.Collider {
+    const desc = RAPIER.ColliderDesc.cuboid(w / 2, thick / 2, len / 2)
+      .setTranslation(cx, cy, cz)
+      .setRotation({ x: Math.sin(rotX / 2), y: 0, z: 0, w: Math.cos(rotX / 2) })
+      .setCollisionGroups(groups(group, 0xffff));
     return this.world.createCollider(desc);
   }
 
@@ -106,7 +115,7 @@ export class Physics {
 
   /** Move the player by a horizontal delta, applying gravity. Returns the new feet position. */
   movePlayer(feet: THREE.Vector3, dx: number, dz: number, dt: number): void {
-    this.vy = this.grounded ? -1.5 : Math.max(-20, this.vy - 9.81 * dt);
+    this.vy = this.grounded ? -0.1 : Math.max(-20, this.vy - 9.81 * dt);
     this.controller.computeColliderMovement(
       this.playerCollider,
       { x: dx, y: this.vy * dt, z: dz },
