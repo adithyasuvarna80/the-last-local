@@ -1,0 +1,119 @@
+Considering your requirements:
+- Small, restricted playable environment.
+- Detailed railway tracks, mangroves and abandoned building.
+- Realistic textures and lighting.
+- Animated characters and environmental objects.
+- Cinematic story sequences.
+- Horror effects, fog, shadows and sound.
+- Runs directly in a browser without installation.
+1. Recommended technology stack
+My recommendation is Three.js + TypeScript + Blender.
+Component	Technology	Purpose
+3D Engine	Three.js	3D world and rendering
+Programming	TypeScript	Game logic and interactions
+Frontend	Vite	Development and build system
+3D Modelling	Blender	Building, railway, mangroves and objects
+3D Asset Format	GLB / glTF	Importing 3D models
+Animation	Blender + Three.js AnimationMixer	Character and environmental animations
+Physics	Rapier.js	Collision detection and physics
+Graphics	WebGL 2 + WebGPU	GPU rendering
+Lighting	Three.js lighting + custom shaders	Realistic atmosphere
+Post-processing	Three.js EffectComposer	Bloom, film grain, colour grading
+Audio	Howler.js	Ambient sounds, footsteps and horror effects
+UI	HTML + CSS	Menus, inventory and interaction prompts
+Backend	Node.js	Save systems and online functionality, if needed
+Database	Supabase PostgreSQL	Player progress and save data, if needed
+Hosting	Vercel	Browser deployment
+Asset Storage	Supabase Storage	Game assets, if needed
+2. The most important technologies
+There are four technologies that will determine the actual quality of your game.
+A. Three.js — The game engine
+[Three.js Official Website](https://threejs.org/?utm_source=chatgpt.com)
+
+This will handle:
+- Rendering the abandoned building.
+- Creating the railway environment.
+- Displaying the mangrove forest.
+- Camera movement.
+- Lighting and shadows.
+- Animations.
+- Environmental effects.
+B. Blender — 3D modelling
+[Blender Official Website](https://www.blender.org/?utm_source=chatgpt.com)
+
+You'll use Blender to create:
+- Detailed building models.
+- Railway tracks.
+- Trees and vegetation.
+- Furniture and abandoned objects.
+- Characters and creatures.
+- Animated objects.
+Export these assets in GLB format for Three.js.
+C. Rapier — Physics
+[Rapier Physics Engine](https://rapier.rs/?utm_source=chatgpt.com)
+
+Responsible for:
+- Player collision.
+- Object interaction.
+- Falling objects.
+- Doors and physical objects.
+- Environmental collision detection.
+D. WebGPU — Advanced graphics
+[WebGPU Documentation](https://developer.mozilla.org/en-US/docs/Web/API/WebGPU_API?utm_source=chatgpt.com)
+
+WebGPU offers more advanced GPU capabilities than traditional WebGL.
+
+However, I recommend implementing WebGL 2 compatibility first and WebGPU as an optional rendering path. This gives the game broader browser support.
+3. How the technologies connect
+             BROWSER
+                |
+         TypeScript + Vite
+                |
+            Three.js
+                |
+      +---------+----------+
+      |         |          |
+   Graphics  Animation   Physics
+      |         |          |
+   WebGPU    Blender     Rapier
+   WebGL 2   Animation
+      |         |
+      +---------+
+            |
+       Game World
+            |
+   Railway + Mangroves
+   + Abandoned Building
+            |
+       Audio + Story
+            |
+       Playable Game
+
+4. One important recommendation: Don't overengineer
+For your particular game, I would avoid:
+- React as the primary game engine.
+- A complicated microservices backend.
+- Multiplayer infrastructure.
+- A database unless save functionality requires it.
+- Unnecessary AI services.
+- Building a custom rendering engine.
+Your game is primarily a single-player experience. Most of its processing should happen locally in the browser.
+5. Final technology stack
+This is the stack I would commit to:
+Layer	Final choice
+Language	TypeScript
+Build tool	Vite
+3D Engine	Three.js
+Modelling	Blender
+Asset format	GLB
+Physics	Rapier
+Animation	Blender + Three.js
+Rendering	WebGL 2 + optional WebGPU
+Shaders	GLSL / Three.js TSL
+Post-processing	EffectComposer
+Audio	Howler.js
+UI	HTML + CSS
+Hosting	Vercel
+My verdict: This is a strong stack for a detailed, browser-based horror game with a limited environment.
+
+One technical consideration: realistic graphics in a browser will require careful optimisation of geometry, textures, shadows and draw calls. Three.js can produce impressive visuals, but it won't automatically deliver Unreal Engine-level graphics.

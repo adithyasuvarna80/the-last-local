@@ -1,0 +1,2206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>The Last Local — The Building Between Stations</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #04060a; color: #e6dfd4;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    }
+    #app { position: relative; width: 100vw; height: 100vh; overflow: hidden; }
+    #gl-canvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
+
+    /* Atmospheric Film / Vignette / Memory Overlays */
+    #fx-vignette {
+      pointer-events: none; position: absolute; inset: 0; z-index: 4;
+      background: radial-gradient(circle at center, transparent 44%, rgba(3, 5, 9, 0.88) 100%);
+    }
+    #fx-memory {
+      pointer-events: none; position: absolute; inset: 0; z-index: 5;
+      background: radial-gradient(circle at center, rgba(64, 118, 152, 0.14), rgba(8, 18, 30, 0.62));
+      opacity: 0; transition: opacity 1.2s ease;
+    }
+    #fx-fade {
+      pointer-events: none; position: absolute; inset: 0; z-index: 40;
+      background: #020306; opacity: 0; transition: opacity 0.7s ease;
+    }
+
+    /* Minimal Reticle (Section 9.3) */
+    #reticle {
+      pointer-events: none; position: absolute; left: 50%; top: 50%;
+      width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px;
+      border-radius: 50%; background: rgba(235, 230, 220, 0.68);
+      box-shadow: 0 0 6px rgba(0,0,0,0.9); z-index: 10;
+      transition: transform 0.14s, background 0.14s;
+      display: none;
+    }
+    #reticle.hot { transform: scale(2.1); background: #e6b86a; box-shadow: 0 0 12px rgba(230,184,106,0.9); }
+
+    /* Minimal HUD (No health bar / no combat HUD per GDD 9.3) */
+    #hud { position: absolute; inset: 0; pointer-events: none; z-index: 12; display: none; }
+    #objective-box {
+      position: absolute; top: 18px; left: 18px; max-width: 340px;
+      background: rgba(8, 12, 18, 0.72); border-left: 3px solid #d49b4b;
+      padding: 9px 14px; border-radius: 0 6px 6px 0;
+      backdrop-filter: blur(4px); transition: opacity 0.6s ease;
+    }
+    #scene-tag { font-size: 10px; letter-spacing: 0.14em; color: #9aa7b8; text-transform: uppercase; margin-bottom: 3px; }
+    #objective-text { font-size: 13.5px; color: #f0e8da; font-weight: 500; }
+
+    #hud-top-right {
+      position: absolute; top: 16px; right: 16px; display: flex; gap: 8px; pointer-events: auto;
+    }
+    .hud-btn {
+      background: rgba(10, 14, 21, 0.78); color: #e2dad0;
+      border: 1px solid rgba(155, 168, 185, 0.3); border-radius: 6px;
+      padding: 6px 11px; font-size: 12px; cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .hud-btn:hover { background: rgba(28, 36, 48, 0.92); border-color: #d49b4b; }
+
+    #prompt-pill {
+      position: absolute; bottom: 132px; left: 50%; transform: translateX(-50%);
+      background: rgba(9, 13, 20, 0.9); border: 1px solid rgba(212, 155, 75, 0.75);
+      color: #f4ece0; padding: 7px 16px; border-radius: 6px;
+      font-size: 13px; font-weight: 600; display: none; white-space: nowrap;
+    }
+
+    /* Cinematic Hinglish Subtitles with Speaker Names (Section 9.4) */
+    #subtitle-box {
+      position: absolute; bottom: 26px; left: 50%; transform: translateX(-50%);
+      width: min(740px, 90vw); text-align: center;
+      background: rgba(5, 8, 14, 0.82); border: 1px solid rgba(160, 175, 195, 0.22);
+      border-radius: 8px; padding: 12px 20px; backdrop-filter: blur(4px);
+      opacity: 0; transition: opacity 0.25s ease;
+    }
+    #sub-speaker {
+      font-size: 11px; font-weight: 700; letter-spacing: 0.14em;
+      text-transform: uppercase; margin-bottom: 4px;
+    }
+    #sub-text { font-family: Georgia, serif; font-size: 17px; line-height: 1.45; color: #f2ebe0; }
+
+    /* Touch Controls */
+    #touch-ui {
+      position: absolute; bottom: 100px; inset-inline: 16px;
+      display: none; justify-content: space-between; align-items: flex-end;
+      pointer-events: none; z-index: 15;
+    }
+    .dpad { display: grid; grid-template-columns: repeat(3, 44px); gap: 5px; pointer-events: auto; }
+    .tbtn {
+      width: 44px; height: 44px; border-radius: 8px;
+      background: rgba(10, 15, 22, 0.74); color: #efe8dc;
+      border: 1px solid rgba(212, 155, 75, 0.45); font-weight: 700; cursor: pointer;
+    }
+    .tacts { display: flex; flex-direction: column; gap: 6px; pointer-events: auto; }
+    .tact {
+      padding: 9px 13px; border-radius: 8px;
+      background: rgba(10, 15, 22, 0.8); color: #f4ece0;
+      border: 1px solid rgba(212, 155, 75, 0.55); font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+
+    /* Fullscreen Overlays & Modals */
+    .overlay {
+      position: absolute; inset: 0; z-index: 25;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      padding: 24px; text-align: center;
+      background: radial-gradient(circle at center, rgba(10, 14, 22, 0.65), rgba(3, 5, 9, 0.94));
+    }
+    .overlay.hidden { display: none; }
+    .title-main {
+      font-family: Georgia, serif; font-size: clamp(36px, 6vw, 68px);
+      letter-spacing: 0.16em; color: #f0e8db;
+      text-shadow: 0 4px 26px rgba(180, 38, 44, 0.45); margin-bottom: 6px;
+    }
+    .title-sub {
+      font-size: 13px; letter-spacing: 0.28em; color: #c75a4e;
+      text-transform: uppercase; margin-bottom: 18px; font-weight: 600;
+    }
+    .lead-copy {
+      font-family: Georgia, serif; font-size: clamp(14px, 1.9vw, 17px);
+      color: #c4ccd6; max-width: 580px; line-height: 1.55; margin-bottom: 26px;
+    }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
+    .btn-primary {
+      background: linear-gradient(180deg, #9c2b2e, #6d181b);
+      color: #f7f0e6; border: 1px solid #d4726a; border-radius: 7px;
+      padding: 12px 30px; font-size: 15px; font-weight: 700; letter-spacing: 0.08em;
+      cursor: pointer; transition: transform 0.14s, filter 0.14s;
+    }
+    .btn-primary:hover { transform: translateY(-1px); filter: brightness(1.12); }
+    .btn-ghost {
+      background: rgba(14, 19, 28, 0.85); color: #e2dad0;
+      border: 1px solid rgba(160, 175, 195, 0.35); border-radius: 7px;
+      padding: 12px 22px; font-size: 14px; font-weight: 600; cursor: pointer;
+    }
+    .btn-ghost:hover { border-color: #d49b4b; }
+
+    /* Choice Modal */
+    .choice-card {
+      background: rgba(9, 13, 21, 0.94); border: 1px solid rgba(212, 155, 75, 0.5);
+      border-radius: 10px; padding: 26px 28px; width: min(560px, 92vw); text-align: left;
+    }
+    .choice-heading { font-family: Georgia, serif; font-size: 22px; color: #f0e8db; margin-bottom: 16px; }
+    .choice-opt {
+      display: block; width: 100%; text-align: left; margin-bottom: 10px;
+      background: rgba(20, 28, 40, 0.85); border: 1px solid rgba(160, 175, 195, 0.28);
+      color: #ede5d8; padding: 13px 16px; border-radius: 7px; font-size: 14.5px;
+      cursor: pointer; transition: background 0.14s, border-color 0.14s;
+    }
+    .choice-opt:hover { background: rgba(42, 34, 28, 0.92); border-color: #d49b4b; }
+    .choice-opt small { display: block; color: #9aa7b8; font-size: 12px; margin-top: 3px; }
+    .choice-opt:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    /* Inspection Modal (Photograph / Ticket / Register / Notes) */
+    .inspect-card {
+      background: #dfd3bc; color: #2b211a; border: 4px solid #6e5840;
+      border-radius: 8px; padding: 26px 28px; width: min(560px, 92vw); text-align: left;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.85);
+    }
+    .inspect-title { font-family: Georgia, serif; font-size: 22px; font-weight: 700; margin-bottom: 10px; border-bottom: 2px solid #9e8465; padding-bottom: 8px; }
+    .inspect-body { font-family: Georgia, serif; font-size: 16px; line-height: 1.55; margin-bottom: 18px; }
+    #photo-canvas { display: block; width: 100%; max-height: 220px; border: 3px solid #3c2f24; margin-bottom: 14px; background: #1c1916; }
+
+    /* Stopped Clock & Brass Bell Puzzle Modal */
+    .clock-panel {
+      background: rgba(11, 15, 23, 0.96); border: 1px solid rgba(212, 155, 75, 0.6);
+      border-radius: 10px; padding: 24px; width: min(480px, 92vw); text-align: center;
+    }
+    #clock-canvas { display: block; margin: 12px auto 16px; border-radius: 50%; background: #191512; border: 4px solid #8a6c40; }
+    .clock-readout { font-family: Georgia, serif; font-size: 26px; color: #e8c27a; letter-spacing: 0.1em; margin-bottom: 14px; }
+
+    /* Clue Journal Modal (Tab) */
+    .journal-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin: 14px 0 18px; text-align: left; }
+    .clue-item {
+      background: rgba(20, 27, 38, 0.85); border: 1px solid rgba(160, 175, 195, 0.25);
+      border-radius: 7px; padding: 11px 13px; font-size: 13px; color: #d8d0c4;
+    }
+    .clue-item strong { display: block; color: #e6b86a; margin-bottom: 4px; font-size: 13.5px; }
+
+    /* Settings Sliders */
+    .setting-row {
+      display: flex; justify-content: space-between; align-items: center; gap: 16px;
+      padding: 8px 0; border-bottom: 1px solid rgba(160,175,195,0.15); font-size: 14px;
+    }
+
+    @media (max-width: 768px) {
+      #touch-ui { display: flex; }
+      #objective-box { max-width: 220px; padding: 7px 10px; }
+      #sub-text { font-size: 14.5px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <canvas id="gl-canvas"></canvas>
+    <div id="fx-vignette"></div>
+    <div id="fx-memory"></div>
+    <div id="fx-fade"></div>
+    <div id="reticle"></div>
+
+    <!-- HUD -->
+    <div id="hud">
+      <div id="objective-box">
+        <div id="scene-tag">SCENE 1 — THE NIGHT JOURNEY</div>
+        <div id="objective-text">Look around the compartment and talk to your friends.</div>
+      </div>
+
+      <div id="hud-top-right">
+        <button id="btn-journal" class="hud-btn" type="button">Journal [Tab] (<span id="clue-count">0</span>/3)</button>
+        <button id="btn-flash-hud" class="hud-btn" type="button">Flashlight [F]</button>
+        <button id="btn-touch-hud" class="hud-btn" type="button">Touch Pad</button>
+        <button id="btn-settings-hud" class="hud-btn" type="button">Menu [Esc]</button>
+      </div>
+
+      <div id="prompt-pill">[E] Examine</div>
+
+      <div id="subtitle-box">
+        <div id="sub-speaker">ROHAN</div>
+        <div id="sub-text"></div>
+      </div>
+    </div>
+
+    <!-- Touch Controls -->
+    <div id="touch-ui">
+      <div class="dpad">
+        <div></div><button class="tbtn" id="t-up" type="button">W</button><div></div>
+        <button class="tbtn" id="t-left" type="button">A</button>
+        <button class="tbtn" id="t-down" type="button">S</button>
+        <button class="tbtn" id="t-right" type="button">D</button>
+      </div>
+      <div class="tacts">
+        <button class="tact" id="t-interact" type="button">INTERACT [E]</button>
+        <button class="tact" id="t-flash" type="button">FLASHLIGHT [F]</button>
+        <button class="tact" id="t-journal" type="button">JOURNAL [Tab]</button>
+      </div>
+    </div>
+
+    <!-- Scene 0: Title Screen -->
+    <div id="title-screen" class="overlay">
+      <div class="title-main" id="title-heading">THE LAST LOCAL</div>
+      <div class="title-sub">The Building Between Stations</div>
+      <div class="lead-copy">
+        11:00 PM between Dahisar and Mira Road. When an overhead-wire failure stalls the last local,
+        five friends step off the tracks toward an abandoned building that remembers them.
+      </div>
+      <div class="btn-row">
+        <button id="btn-new-game" class="btn-primary" type="button">NEW GAME</button>
+        <button id="btn-title-settings" class="btn-ghost" type="button">SETTINGS</button>
+      </div>
+    </div>
+
+    <!-- Choice Modal (Scene 3 & Scene 11) -->
+    <div id="choice-modal" class="overlay hidden">
+      <div class="choice-card">
+        <div id="choice-title" class="choice-heading">What should the group do?</div>
+        <div id="choice-list"></div>
+      </div>
+    </div>
+
+    <!-- Inspect Modal (Photograph, Ticket, Register, Optional Lore) -->
+    <div id="inspect-modal" class="overlay hidden">
+      <div class="inspect-card">
+        <div id="inspect-title" class="inspect-title">Old Photograph</div>
+        <canvas id="photo-canvas" width="480" height="220" style="display:none;"></canvas>
+        <div id="inspect-body" class="inspect-body"></div>
+        <div class="btn-row" style="justify-content:flex-end;">
+          <button id="btn-flip-photo" class="btn-ghost" style="display:none;color:#2b211a;border-color:#7a6044;background:#cfc0a4;" type="button">Flip Photograph</button>
+          <button id="btn-close-inspect" class="btn-primary" type="button">Put Down [E]</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Stopped Clock & Brass Bell Puzzle Modal -->
+    <div id="clock-modal" class="overlay hidden">
+      <div class="clock-panel">
+        <div class="choice-heading" style="text-align:center;margin-bottom:4px;">The Stopped Wall Clock &amp; Brass Bell</div>
+        <p style="font-size:13px;color:#9aa7b8;margin-bottom:8px;">Set the hands using the evidence from the Records Room, then decide about the bell.</p>
+        <canvas id="clock-canvas" width="190" height="190"></canvas>
+        <div class="clock-readout" id="clock-readout">10:00</div>
+        <div class="btn-row" style="margin-bottom:16px;">
+          <button id="btn-hr-minus" class="hud-btn" type="button">-1 Hr</button>
+          <button id="btn-hr-plus" class="hud-btn" type="button">+1 Hr</button>
+          <button id="btn-min-minus" class="hud-btn" type="button">-15 Min</button>
+          <button id="btn-min-plus" class="hud-btn" type="button">+15 Min</button>
+        </div>
+        <div class="btn-row">
+          <button id="btn-clock-silent" class="btn-primary" type="button">Set Time (Leave Bell Silent)</button>
+          <button id="btn-clock-ring" class="btn-ghost" type="button">Set Time &amp; Ring Bell</button>
+          <button id="btn-clock-cancel" class="btn-ghost" type="button">Step Back</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Journal Modal -->
+    <div id="journal-modal" class="overlay hidden">
+      <div class="choice-card" style="width:min(680px, 94vw);">
+        <div class="choice-heading" style="margin-bottom:4px;">Aarav's Clue Journal</div>
+        <p style="font-size:13px;color:#9aa7b8;">Key Evidence (<span id="j-key-count">0</span>/3) &bull; Optional Memories (<span id="j-opt-count">0</span>/3)</p>
+        <div id="journal-list" class="journal-grid"></div>
+        <div class="btn-row" style="justify-content:flex-end;">
+          <button id="btn-close-journal" class="btn-primary" type="button">Close Journal [Tab]</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Settings / Pause Modal -->
+    <div id="settings-modal" class="overlay hidden">
+      <div class="choice-card" style="width:min(480px, 92vw);">
+        <div class="choice-heading">Settings &amp; Accessibility</div>
+        <div class="setting-row">
+          <span>Audio Volume</span>
+          <input id="set-vol" type="range" min="0" max="1" step="0.05" value="0.75" />
+        </div>
+        <div class="setting-row">
+          <span>Look Sensitivity</span>
+          <input id="set-sens" type="range" min="0.5" max="2.2" step="0.1" value="1.0" />
+        </div>
+        <div class="setting-row">
+          <span>Subtitles</span>
+          <input id="set-subs" type="checkbox" checked />
+        </div>
+        <div class="setting-row">
+          <span>Reduced Flashing (Lamp Flickers)</span>
+          <input id="set-flash" type="checkbox" />
+        </div>
+        <div class="setting-row">
+          <span>Camera Shake</span>
+          <input id="set-shake" type="checkbox" checked />
+        </div>
+        <div class="btn-row" style="margin-top:18px;">
+          <button id="btn-resume-settings" class="btn-primary" type="button">Resume</button>
+          <button id="btn-restart-game" class="btn-ghost" type="button">Restart Story</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Ending Screen -->
+    <div id="ending-screen" class="overlay hidden">
+      <div id="ending-badge" class="title-sub">GOOD ENDING</div>
+      <div id="ending-title" class="title-main" style="font-size:clamp(30px,5vw,56px);">THE LAST TRAIN</div>
+      <div id="ending-desc" class="lead-copy"></div>
+      <div id="post-credit-box" style="display:none;max-width:520px;margin-bottom:22px;padding:14px 18px;border:1px solid rgba(212,155,75,0.5);border-radius:8px;background:rgba(16,22,32,0.85);font-family:Georgia,serif;font-style:italic;color:#e6c484;"></div>
+      <div class="btn-row">
+        <button id="btn-replay" class="btn-primary" type="button">PLAY AGAIN</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+  (function () {
+    "use strict";
+
+    // =========================================================================
+    // 1. SYNTHESIZED ATMOSPHERIC AUDIO ENGINE (Web Audio API)
+    // =========================================================================
+    class SoundEngine {
+      constructor() {
+        this.ctx = null;
+        this.master = null;
+        this.volume = 0.75;
+        this.ambGain = null;
+        this.ambMode = "none";
+        this.ambOscs = [];
+        this.started = false;
+      }
+
+      init() {
+        if (this.started) {
+          if (this.ctx && this.ctx.state === "suspended") this.ctx.resume();
+          return;
+        }
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        this.ctx = new AC();
+        this.master = this.ctx.createGain();
+        this.master.gain.value = this.volume;
+        this.master.connect(this.ctx.destination);
+        this.started = true;
+      }
+
+      setVolume(v) {
+        this.volume = v;
+        if (this.master && this.ctx) this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.08);
+      }
+
+      stopAmbience() {
+        this.ambOscs.forEach((n) => { try { n.stop(); } catch (_) {} });
+        this.ambOscs = [];
+        this.ambMode = "none";
+      }
+
+      setAmbience(mode) {
+        if (!this.ctx || this.ambMode === mode) return;
+        this.stopAmbience();
+        this.ambMode = mode;
+        if (mode === "silence") return;
+
+        const now = this.ctx.currentTime;
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(mode === "train" ? 0.16 : 0.11, now + 0.8);
+        g.connect(this.master);
+        this.ambGain = g;
+
+        const freqs = mode === "train" ? [52, 78, 104] : mode === "outdoor" ? [40, 60] : [36, 54, 72];
+        freqs.forEach((f, i) => {
+          const osc = this.ctx.createOscillator();
+          osc.type = i === 0 ? "sawtooth" : "sine";
+          osc.frequency.value = f;
+          const lp = this.ctx.createBiquadFilter();
+          lp.type = "lowpass";
+          lp.frequency.value = mode === "train" ? 160 : 110;
+          const og = this.ctx.createGain();
+          og.gain.value = i === 0 ? 0.25 : 0.18;
+          osc.connect(lp); lp.connect(og); og.connect(g);
+          osc.start();
+          this.ambOscs.push(osc);
+        });
+      }
+
+      tone(f1, f2, dur, type = "sine", vol = 0.2, pan = 0) {
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        osc.type = type;
+        osc.frequency.setValueAtTime(f1, now);
+        osc.frequency.exponentialRampToValueAtTime(Math.max(20, f2), now + dur);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(vol, now);
+        g.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+        if (this.ctx.createStereoPanner) {
+          const p = this.ctx.createStereoPanner();
+          p.pan.value = Math.max(-1, Math.min(1, pan));
+          osc.connect(g); g.connect(p); p.connect(this.master);
+        } else {
+          osc.connect(g); g.connect(this.master);
+        }
+        osc.start(now);
+        osc.stop(now + dur + 0.03);
+      }
+
+      noise(dur, freq, vol = 0.16, filterType = "lowpass", pan = 0) {
+        if (!this.ctx) return;
+        const len = Math.floor(this.ctx.sampleRate * dur);
+        const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+        const src = this.ctx.createBufferSource();
+        src.buffer = buf;
+        const filt = this.ctx.createBiquadFilter();
+        filt.type = filterType;
+        filt.frequency.value = freq;
+        const g = this.ctx.createGain();
+        const now = this.ctx.currentTime;
+        g.gain.setValueAtTime(vol, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        if (this.ctx.createStereoPanner) {
+          const p = this.ctx.createStereoPanner();
+          p.pan.value = Math.max(-1, Math.min(1, pan));
+          src.connect(filt); filt.connect(g); g.connect(p); p.connect(this.master);
+        } else {
+          src.connect(filt); filt.connect(g); g.connect(this.master);
+        }
+        src.start(now);
+      }
+
+      trainClack() { this.tone(110, 48, 0.09, "triangle", 0.14); this.noise(0.07, 450, 0.06, "bandpass"); }
+      trainBrake() { this.tone(920, 320, 1.4, "sawtooth", 0.09); this.noise(1.1, 320, 0.24, "lowpass"); }
+      paChime() {
+        this.tone(523.25, 523.25, 0.35, "sine", 0.16);
+        setTimeout(() => this.tone(659.25, 659.25, 0.45, "sine", 0.16), 240);
+      }
+      footstep(outdoor) {
+        this.tone(outdoor ? 78 : 95, 36, 0.09, "triangle", 0.12);
+        this.noise(0.07, outdoor ? 700 : 380, 0.05, "bandpass");
+      }
+      click() { this.tone(1550, 880, 0.04, "square", 0.10); }
+      doorGroan() { this.tone(160, 115, 0.85, "sawtooth", 0.09); this.noise(0.6, 260, 0.07, "lowpass"); }
+      knock(loudness = 0.22) { this.tone(135, 52, 0.18, "triangle", loudness); this.noise(0.12, 320, loudness * 0.5, "bandpass"); }
+      bell(pan = 0) {
+        this.tone(740, 735, 1.8, "sine", 0.24, pan);
+        this.tone(1480, 1470, 1.2, "sine", 0.10, pan);
+      }
+      bellBreak() {
+        this.noise(0.45, 2600, 0.3, "highpass");
+        this.tone(620, 190, 0.4, "sawtooth", 0.18);
+      }
+      meeraMotif() {
+        // Quiet sad 3-note motif (Section 9.2)
+        this.tone(440, 438, 1.1, "sine", 0.12);
+        setTimeout(() => this.tone(392, 390, 1.1, "sine", 0.11), 650);
+        setTimeout(() => this.tone(329.6, 328, 1.6, "sine", 0.12), 1300);
+      }
+      watchmanVoice(pan = 0) {
+        this.tone(108, 92, 0.75, "sawtooth", 0.07, pan);
+        this.noise(0.65, 520, 0.11, "bandpass", pan);
+      }
+      clockTick() { this.tone(1200, 900, 0.025, "square", 0.06); }
+    }
+
+    const sfx = new SoundEngine();
+
+    // =========================================================================
+    // 2. HIGH-DETAIL PROCEDURAL PBR TEXTURES (ALBEDO + BUMP/ROUGHNESS)
+    // =========================================================================
+    function makePBR(size, drawAlbedo, drawBump, rx = 1, ry = 1) {
+      const cA = document.createElement("canvas"); cA.width = cA.height = size;
+      drawAlbedo(cA.getContext("2d"), size);
+      const map = new THREE.CanvasTexture(cA);
+      map.wrapS = map.wrapT = THREE.RepeatWrapping;
+      map.repeat.set(rx, ry);
+
+      const cB = document.createElement("canvas"); cB.width = cB.height = size;
+      drawBump(cB.getContext("2d"), size);
+      const bumpMap = new THREE.CanvasTexture(cB);
+      bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
+      bumpMap.repeat.set(rx, ry);
+
+      return { map, bumpMap };
+    }
+
+    const pbrPlaster = makePBR(256, (ctx, s) => {
+      // Cold blue-grey damp plaster with dirty green moss stains (Section 9.1)
+      ctx.fillStyle = "#3a4246";
+      ctx.fillRect(0, 0, s, s);
+      for (let i = 0; i < 110; i++) {
+        ctx.fillStyle = i % 3 === 0 ? "rgba(38, 52, 42, 0.28)" : "rgba(18, 22, 26, 0.24)";
+        ctx.beginPath();
+        ctx.arc(Math.random() * s, Math.random() * s, 5 + Math.random() * 24, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Cracks & water streaks
+      ctx.strokeStyle = "rgba(12, 16, 20, 0.65)";
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 12; i++) {
+        let x = Math.random() * s, y = Math.random() * s;
+        ctx.beginPath(); ctx.moveTo(x, y);
+        for (let j = 0; j < 4; j++) { x += (Math.random() - 0.5) * 32; y += Math.random() * 26; ctx.lineTo(x, y); }
+        ctx.stroke();
+      }
+    }, (ctx, s) => {
+      ctx.fillStyle = "#808080"; ctx.fillRect(0, 0, s, s);
+      for (let i = 0; i < 300; i++) {
+        const v = 90 + Math.floor(Math.random() * 75);
+        ctx.fillStyle = `rgb(${v},${v},${v})`;
+        ctx.fillRect(Math.random() * s, Math.random() * s, 4, 4);
+      }
+    }, 2, 2);
+
+    const pbrMud = makePBR(256, (ctx, s) => {
+      ctx.fillStyle = "#1d1b18"; ctx.fillRect(0, 0, s, s);
+      for (let i = 0; i < 240; i++) {
+        ctx.fillStyle = i % 4 === 0 ? "rgba(28, 38, 26, 0.35)" : "rgba(12, 11, 10, 0.45)";
+        ctx.beginPath(); ctx.arc(Math.random() * s, Math.random() * s, 3 + Math.random() * 14, 0, Math.PI * 2); ctx.fill();
+      }
+    }, (ctx, s) => {
+      ctx.fillStyle = "#666"; ctx.fillRect(0, 0, s, s);
+      for (let i = 0; i < 350; i++) {
+        const v = 50 + Math.floor(Math.random() * 130);
+        ctx.fillStyle = `rgb(${v},${v},${v})`;
+        ctx.fillRect(Math.random() * s, Math.random() * s, 5, 5);
+      }
+    }, 8, 8);
+
+    const pbrConcrete = makePBR(256, (ctx, s) => {
+      ctx.fillStyle = "#2b3036"; ctx.fillRect(0, 0, s, s);
+      ctx.strokeStyle = "#191d22"; ctx.lineWidth = 3;
+      for (let y = 0; y < s; y += 64) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(s, y); ctx.stroke(); }
+      for (let x = 0; x < s; x += 64) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, s); ctx.stroke(); }
+      for (let i = 0; i < 140; i++) {
+        ctx.fillStyle = "rgba(14,18,22,0.22)";
+        ctx.fillRect(Math.random() * s, Math.random() * s, 8, 8);
+      }
+    }, (ctx, s) => {
+      ctx.fillStyle = "#888"; ctx.fillRect(0, 0, s, s);
+      for (let i = 0; i < 220; i++) {
+        const v = 90 + Math.floor(Math.random() * 60);
+        ctx.fillStyle = `rgb(${v},${v},${v})`;
+        ctx.fillRect(Math.random() * s, Math.random() * s, 4, 4);
+      }
+    }, 6, 6);
+
+    const pbrBallast = makePBR(256, (ctx, s) => {
+      ctx.fillStyle = "#262423"; ctx.fillRect(0, 0, s, s);
+      for (let i = 0; i < 600; i++) {
+        const v = 28 + Math.floor(Math.random() * 44);
+        ctx.fillStyle = `rgb(${v + 4},${v + 2},${v})`;
+        ctx.fillRect(Math.random() * s, Math.random() * s, 4, 3);
+      }
+    }, (ctx, s) => {
+      ctx.fillStyle = "#555"; ctx.fillRect(0, 0, s, s);
+      for (let i = 0; i < 600; i++) {
+        const v = 40 + Math.floor(Math.random() * 190);
+        ctx.fillStyle = `rgb(${v},${v},${v})`;
+        ctx.fillRect(Math.random() * s, Math.random() * s, 4, 4);
+      }
+    }, 2, 12);
+
+    // =========================================================================
+    // 3. THREE.JS HIGH-GRAPHICAL RENDERER SETUP (ACES FILMIC + SOFT SHADOWS)
+    // =========================================================================
+    const canvas = document.getElementById("gl-canvas");
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.12;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x05080f);
+    scene.fog = new THREE.FogExp2(0x070b12, 0.042);
+
+    const camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.08, 120);
+    scene.add(camera);
+
+    // Ambient moonlight + Camera Flashlight
+    const ambient = new THREE.AmbientLight(0x28384d, 0.45);
+    scene.add(ambient);
+
+    const moonLight = new THREE.DirectionalLight(0x7090b8, 0.55);
+    moonLight.position.set(18, 32, -16);
+    moonLight.castShadow = true;
+    scene.add(moonLight);
+
+    const flashlight = new THREE.SpotLight(0xfff0d4, 0, 22, Math.PI * 0.24, 0.55, 1.35);
+    flashlight.position.set(0.16, -0.14, 0.04);
+    flashlight.castShadow = true;
+    const flTarget = new THREE.Object3D();
+    flTarget.position.set(0, -0.05, -5);
+    camera.add(flashlight);
+    camera.add(flTarget);
+    flashlight.target = flTarget;
+
+    const playerAura = new THREE.PointLight(0x88a4c4, 0.35, 3.8);
+    camera.add(playerAura);
+
+    // =========================================================================
+    // 4. COMPANION CHARACTER BUILDER (CONSISTENT OUTFITS PER SECTION 3)
+    // =========================================================================
+    function createCharacter(name, outfitHex, hairHex, height = 1.72) {
+      const g = new THREE.Group();
+      const bodyMat = new THREE.MeshStandardMaterial({ color: outfitHex, roughness: 0.78 });
+      const pantMat = new THREE.MeshStandardMaterial({ color: 0x1e242e, roughness: 0.85 });
+      const skinMat = new THREE.MeshStandardMaterial({ color: 0xc29372, roughness: 0.7 });
+      const hairMat = new THREE.MeshStandardMaterial({ color: hairHex, roughness: 0.9 });
+
+      const legs = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.14, height * 0.46, 10), pantMat);
+      legs.position.y = height * 0.23; legs.castShadow = true;
+      const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.17, height * 0.34, 10), bodyMat);
+      torso.position.y = height * 0.62; torso.castShadow = true;
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.135, 12, 12), skinMat);
+      head.position.y = height * 0.88; head.castShadow = true;
+      const hair = new THREE.Mesh(new THREE.SphereGeometry(0.142, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), hairMat);
+      hair.position.y = height * 0.895;
+      g.add(legs, torso, head, hair);
+
+      if (name === "Meera") {
+        // Long black hair framing shoulders
+        const backHair = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, 0.36, 8), hairMat);
+        backHair.position.set(0, height * 0.75, -0.06);
+        g.add(backHair);
+      }
+
+      // Companion subtle flashlight (turned on inside building)
+      const cLight = new THREE.PointLight(0xffe6b8, 0, 5.5);
+      cLight.position.set(0.18, height * 0.65, 0.35);
+      g.add(cLight);
+
+      return { group: g, head, light: cLight, name };
+    }
+
+    const companions = {
+      Rohan: createCharacter("Rohan", 0x6b727d, 0x161414, 1.76), // Grey hoodie
+      Sana: createCharacter("Sana", 0x2e5b88, 0x141214, 1.65),   // Blue kurti
+      Kabir: createCharacter("Kabir", 0x2a4a34, 0x181614, 1.78), // Dark green jacket
+      Meera: createCharacter("Meera", 0x6e232d, 0x0e0c0f, 1.64), // Maroon top
+    };
+
+    // =========================================================================
+    // 5. THREE CONNECTED 3D ENVIRONMENTS (TRAIN, TRACK+CLEARING, BUILDING)
+    // =========================================================================
+    const envTrain = new THREE.Group();
+    const envExterior = new THREE.Group();
+    const envBuilding = new THREE.Group();
+    scene.add(envTrain, envExterior, envBuilding);
+
+    // --- A. MUMBAI LOCAL TRAIN COMPARTMENT (Scene 0, 1, 2, 3) ---
+    let trainFluorescent = null;
+    const trainFans = [];
+    const passingPoles = [];
+    let distantRuinTrain = null;
+
+    function buildTrainEnv() {
+      const metalMat = new THREE.MeshStandardMaterial({ color: 0x5c6875, metalness: 0.55, roughness: 0.45 });
+      const wallMat = new THREE.MeshStandardMaterial({ color: 0x7b868c, roughness: 0.65 });
+      const floorMat = new THREE.MeshStandardMaterial({ map: pbrConcrete.map, bumpMap: pbrConcrete.bumpMap, bumpScale: 0.03, roughness: 0.85 });
+
+      // Floor & Ceiling (3.2m wide x 9m long)
+      const fl = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.15, 9.2), floorMat);
+      fl.position.y = -0.075; fl.receiveShadow = true;
+      const cl = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.15, 9.2), wallMat);
+      cl.position.y = 2.65;
+      envTrain.add(fl, cl);
+
+      // End bulkheads
+      [-4.5, 4.5].forEach((z) => {
+        const b = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.7, 0.16), wallMat);
+        b.position.set(0, 1.35, z);
+        envTrain.add(b);
+      });
+
+      // Side walls with wide barred Mumbai local window cutouts
+      [-1.55, 1.55].forEach((x) => {
+        const lower = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.05, 9.2), wallMat);
+        lower.position.set(x, 0.525, 0);
+        const upper = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.55, 9.2), wallMat);
+        upper.position.set(x, 2.38, 0);
+        envTrain.add(lower, upper);
+        // Vertical window pillars & horizontal metal bars
+        for (let z = -4.2; z <= 4.2; z += 2.1) {
+          const p = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.15, 0.24), wallMat);
+          p.position.set(x, 1.58, z);
+          envTrain.add(p);
+        }
+        [1.28, 1.54, 1.80].forEach((wy) => {
+          const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 8.8, 6), metalMat);
+          bar.rotation.x = Math.PI / 2;
+          bar.position.set(x, wy, 0);
+          envTrain.add(bar);
+        });
+      });
+
+      // Metal bench seats & vertical grab poles
+      [-1.12, 1.12].forEach((x) => {
+        const bench = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.1, 6.8), metalMat);
+        bench.position.set(x, 0.48, 0);
+        envTrain.add(bench);
+      });
+      [-2.0, 0.0, 2.0].forEach((z) => {
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 2.6, 8), metalMat);
+        pole.position.set(0, 1.3, z);
+        envTrain.add(pole);
+      });
+
+      // Overhead fans & sickly fluorescent tube
+      [-2.2, 2.2].forEach((z) => {
+        const fan = new THREE.Group();
+        fan.position.set(0, 2.52, z);
+        for (let i = 0; i < 3; i++) {
+          const blade = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.02, 0.08), metalMat);
+          blade.rotation.y = (i * Math.PI * 2) / 3;
+          blade.position.x = Math.cos(blade.rotation.y) * 0.16;
+          blade.position.z = Math.sin(blade.rotation.y) * 0.16;
+          fan.add(blade);
+        }
+        envTrain.add(fan);
+        trainFans.push(fan);
+      });
+
+      const tube = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.05, 5.2), new THREE.MeshBasicMaterial({ color: 0xdff5ee }));
+      tube.position.set(0, 2.55, 0);
+      envTrain.add(tube);
+      trainFluorescent = new THREE.PointLight(0xcbe8df, 1.85, 11);
+      trainFluorescent.position.set(0, 2.35, 0);
+      envTrain.add(trainFluorescent);
+
+      // Passing outside track poles & sodium lights
+      for (let i = 0; i < 6; i++) {
+        const pg = new THREE.Group();
+        const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 6, 6), new THREE.MeshStandardMaterial({ color: 0x20252c }));
+        mast.position.y = 2;
+        const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffa040 }));
+        lamp.position.set(0, 4.6, 0);
+        const lgt = new THREE.PointLight(0xff9838, 1.2, 16);
+        lgt.position.set(0, 4.5, 0);
+        pg.add(mast, lamp, lgt);
+        pg.position.set(5.8, -1, -30 + i * 14);
+        envTrain.add(pg);
+        passingPoles.push(pg);
+      }
+
+      // Distant abandoned building silhouette visible outside right window when train stops
+      distantRuinTrain = new THREE.Group();
+      const bMat = new THREE.MeshStandardMaterial({ map: pbrPlaster.map, color: 0x20282c, roughness: 0.95 });
+      const tower = new THREE.Mesh(new THREE.BoxGeometry(10, 22, 14), bMat);
+      tower.position.set(22, 9, 0);
+      distantRuinTrain.add(tower);
+      // Faint eerie light in upper window (Scene 3)
+      const winGlow = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.8), new THREE.MeshBasicMaterial({ color: 0xe6b868 }));
+      winGlow.position.set(16.95, 8.5, -1.5);
+      winGlow.rotation.y = -Math.PI / 2;
+      winGlow.name = "upper-window-light";
+      winGlow.visible = false;
+      distantRuinTrain.add(winGlow);
+      distantRuinTrain.visible = false;
+      envTrain.add(distantRuinTrain);
+    }
+
+    // --- B. RAILWAY TRACK + MUDDY CLEARING + ARCHED ENTRANCE (Scene 4) ---
+    let exteriorSignalLight = null;
+    const extColliders = [];
+
+    function buildExteriorEnv() {
+      // Wet muddy clearing ground
+      const ground = new THREE.Mesh(
+        new THREE.PlaneGeometry(60, 60),
+        new THREE.MeshStandardMaterial({ map: pbrMud.map, bumpMap: pbrMud.bumpMap, bumpScale: 0.08, roughness: 0.62, metalness: 0.12 })
+      );
+      ground.rotation.x = -Math.PI / 2;
+      ground.receiveShadow = true;
+      envExterior.add(ground);
+
+      // Twin Steel Railway Tracks + Gravel Ballast along Z = 10..15 (behind/beside player)
+      const ballast = new THREE.Mesh(
+        new THREE.BoxGeometry(56, 0.18, 4.8),
+        new THREE.MeshStandardMaterial({ map: pbrBallast.map, bumpMap: pbrBallast.bumpMap, bumpScale: 0.12, roughness: 0.92 })
+      );
+      ballast.position.set(0, 0.09, 12.5);
+      envExterior.add(ballast);
+
+      const railMat = new THREE.MeshStandardMaterial({ color: 0x6f7a85, metalness: 0.85, roughness: 0.3 });
+      [11.3, 12.7, 13.8, 15.2].forEach((rz) => {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(56, 0.10, 0.09), railMat);
+        rail.position.set(0, 0.24, rz);
+        envExterior.add(rail);
+      });
+      // Concrete sleepers
+      const sleeperMat = new THREE.MeshStandardMaterial({ color: 0x3b3d40, roughness: 0.9 });
+      for (let x = -24; x <= 24; x += 1.4) {
+        const sl = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 2.2), sleeperMat);
+        sl.position.set(x, 0.19, 12.0);
+        envExterior.add(sl);
+      }
+
+      // Stalled Mumbai Local Train silhouette sitting on the track!
+      const trainShell = new THREE.Mesh(
+        new THREE.BoxGeometry(24, 3.3, 3.1),
+        new THREE.MeshStandardMaterial({ color: 0x46515c, metalness: 0.45, roughness: 0.55 })
+      );
+      trainShell.position.set(-4, 1.9, 14.5);
+      envExterior.add(trainShell);
+      // Warm glowing train windows
+      for (let wx = -13; wx <= 5; wx += 2.6) {
+        const w = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.9), new THREE.MeshBasicMaterial({ color: 0xaad4cc }));
+        w.position.set(wx, 2.3, 12.92);
+        w.rotation.y = Math.PI;
+        envExterior.add(w);
+      }
+
+      // Warm sodium-orange railway trackside signal pole
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.13, 6.2, 8), new THREE.MeshStandardMaterial({ color: 0x22262c }));
+      pole.position.set(7.5, 3.1, 10.2);
+      const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 10), new THREE.MeshBasicMaterial({ color: 0xff9838 }));
+      lamp.position.set(7.5, 6.0, 10.2);
+      exteriorSignalLight = new THREE.PointLight(0xff8e2b, 2.6, 26);
+      exteriorSignalLight.position.set(7.5, 5.8, 10.2);
+      envExterior.add(pole, lamp, exteriorSignalLight);
+
+      // Mangrove / thorny weed silhouettes framing the clearing
+      const weedMat = new THREE.MeshStandardMaterial({ color: 0x162218, roughness: 0.95 });
+      const weedCoords = [
+        [-8, 5], [-6.5, 1], [-7, -3], [-9, -7], [7.5, 4], [6.5, 0], [8, -4], [7, -8], [-4.5, 6.5], [4.5, 6]
+      ];
+      weedCoords.forEach(([wx, wz]) => {
+        const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(1.3 + (Math.abs(wx) % 1.2), 0), weedMat);
+        bush.position.set(wx, 0.9, wz);
+        bush.scale.set(1.2, 1.4, 1.1);
+        envExterior.add(bush);
+      });
+
+      // Crumbling masonry pillar (where Rohan stops per Section 2.2)
+      const pillar = new THREE.Mesh(
+        new THREE.BoxGeometry(0.9, 3.4, 0.9),
+        new THREE.MeshStandardMaterial({ map: pbrPlaster.map, bumpMap: pbrPlaster.bumpMap, bumpScale: 0.08, roughness: 0.9 })
+      );
+      pillar.position.set(-2.6, 1.7, -5.8);
+      pillar.castShadow = true;
+      envExterior.add(pillar);
+
+      // Towering Abandoned 9-Story Concrete Building Facade with Arched Entrance
+      const bldgMat = new THREE.MeshStandardMaterial({
+        map: pbrPlaster.map, bumpMap: pbrPlaster.bumpMap, bumpScale: 0.08, color: 0x454e52, roughness: 0.92
+      });
+      // Left & Right facade wings framing the arched entrance at (0, 0, -10)
+      const leftWing = new THREE.Mesh(new THREE.BoxGeometry(10, 24, 12), bldgMat);
+      leftWing.position.set(-6.8, 12, -16);
+      const rightWing = new THREE.Mesh(new THREE.BoxGeometry(10, 24, 12), bldgMat);
+      rightWing.position.set(6.8, 12, -16);
+      const upperCenter = new THREE.Mesh(new THREE.BoxGeometry(3.8, 20.4, 12), bldgMat);
+      upperCenter.position.set(0, 13.8, -16);
+      envExterior.add(leftWing, rightWing, upperCenter);
+
+      // Dark jagged window cutouts across upper floors
+      const darkWinMat = new THREE.MeshBasicMaterial({ color: 0x05070a });
+      for (let flr = 1; flr <= 7; flr++) {
+        [-7, -3.6, 0, 3.6, 7].forEach((wx) => {
+          const win = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 2.0), darkWinMat);
+          win.position.set(wx, flr * 3.1 + 1.5, -9.95);
+          envExterior.add(win);
+        });
+      }
+
+      // Heavy partially-open entrance door inside the arched threshold
+      const door = new THREE.Mesh(
+        new THREE.BoxGeometry(2.1, 3.4, 0.18),
+        new THREE.MeshStandardMaterial({ color: 0x2e2118, roughness: 0.85 })
+      );
+      door.position.set(-0.2, 1.7, -10.3);
+      door.rotation.y = 0.25;
+      envExterior.add(door);
+
+      const archGlow = new THREE.PointLight(0x4b625a, 0.9, 8);
+      archGlow.position.set(0, 2.6, -9.2);
+      envExterior.add(archGlow);
+    }
+
+    // --- C. BUILDING INTERIOR (Corridor, Staircase, Records Room, Sealed Room) ---
+    const bldgColliders = [];
+    let corridorLamp = null;
+    let shadowEntity = null;
+    let watchmanShadow = null;
+    let friendBeaconLight = null;
+    let sealedDoorMesh = null;
+    const interactiveObjects = []; // { id, label, x, y, z, sceneFilter, mesh }
+
+    // Floor-aware colliders: { minX, maxX, minZ, maxZ, minY, maxY }
+    function addBldgBox(x, y, z, w, h, d, mat, collide = true) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(x, y, z);
+      m.receiveShadow = true; m.castShadow = true;
+      envBuilding.add(m);
+      if (collide) {
+        bldgColliders.push({
+          minX: x - w / 2, maxX: x + w / 2,
+          minZ: z - d / 2, maxZ: z + d / 2,
+          minY: y - h / 2, maxY: y + h / 2
+        });
+      }
+      return m;
+    }
+
+    const FLOOR_H = 3.8; // 3 full walkable floors: 0m (Ground), 3.8m (2nd: Records), 7.6m (3rd: Sealed Room)
+
+    function getBuildingFloorY(x, z, curBaseY) {
+      // Flight 1: Ground (0) -> 2nd Floor (3.8) along x in [-1.6, 1.6], z from -12.0 to -18.0
+      if (x >= -1.7 && x <= 1.7 && z <= -11.8 && z >= -18.2 && curBaseY < 4.4) {
+        const t = Math.max(0, Math.min(1, (-12.0 - z) / 6.0));
+        return t * FLOOR_H;
+      }
+      // Flight 2: 2nd Floor (3.8) -> 3rd Floor (7.6) along x in [1.7, 4.9], z from -18.0 back to -12.0
+      if (x >= 1.7 && x <= 4.9 && z <= -11.8 && z >= -18.2 && curBaseY >= 3.0) {
+        const t = Math.max(0, Math.min(1, (z - (-18.0)) / 6.0));
+        return FLOOR_H + t * FLOOR_H;
+      }
+      // Upper staircase landing connecting Flight 1 & Flight 2 (z < -18.0) is on 2nd Floor (3.8)
+      if (z < -18.0) return FLOOR_H;
+      // Snap to nearest floor slab
+      if (curBaseY > 5.7) return FLOOR_H * 2;
+      if (curBaseY > 1.9) return FLOOR_H;
+      return 0;
+    }
+
+    function buildBuildingEnv() {
+      const wallMat = new THREE.MeshStandardMaterial({
+        map: pbrPlaster.map, bumpMap: pbrPlaster.bumpMap, bumpScale: 0.06, roughness: 0.88
+      });
+      const floorMat = new THREE.MeshStandardMaterial({
+        map: pbrConcrete.map, bumpMap: pbrConcrete.bumpMap, bumpScale: 0.05, roughness: 0.72, metalness: 0.1
+      });
+      const woodMat = new THREE.MeshStandardMaterial({ color: 0x3a281d, roughness: 0.82 });
+      const metalMat = new THREE.MeshStandardMaterial({ color: 0x3b444c, metalness: 0.6, roughness: 0.45 });
+
+      // Distant railway tracks & sodium signal visible through upper-floor open window cutouts!
+      const viewTrack = new THREE.Mesh(
+        new THREE.BoxGeometry(46, 0.2, 4.5),
+        new THREE.MeshStandardMaterial({ map: pbrBallast.map, roughness: 0.92 })
+      );
+      viewTrack.position.set(0, -0.3, 18);
+      envBuilding.add(viewTrack);
+      const viewLamp = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 8), new THREE.MeshBasicMaterial({ color: 0xff9838 }));
+      viewLamp.position.set(6.5, 4.5, 16.5);
+      const viewGlow = new THREE.PointLight(0xff8e2b, 2.2, 24);
+      viewGlow.position.set(6.5, 4.5, 16.5);
+      envBuilding.add(viewLamp, viewGlow);
+
+      // --- FLOOR 1 (GROUND FLOOR, y = 0) ---
+      const fl0 = new THREE.Mesh(new THREE.PlaneGeometry(16, 26), floorMat);
+      fl0.rotation.x = -Math.PI / 2; fl0.position.set(0, 0, -7); fl0.receiveShadow = true;
+      envBuilding.add(fl0);
+
+      // Ground-floor perimeter walls (Corridor x = -3.4..3.4, z = 5.4..-20.5)
+      addBldgBox(0, 1.9, 5.4, 7.6, FLOOR_H, 0.4, wallMat);        // South entrance wall
+      addBldgBox(-3.5, 1.9, -7.5, 0.4, FLOOR_H, 26.2, wallMat);   // West wall
+      addBldgBox(3.5, 1.9, -7.5, 0.4, FLOOR_H, 26.2, wallMat);    // East wall
+      addBldgBox(0, 1.9, -20.5, 7.6, FLOOR_H, 0.4, wallMat);      // North back wall
+
+      // Flight 1 Staircase (Ground y=0 -> 2nd Floor y=3.8, x in [-1.6, 1.6], z: -12 -> -18)
+      for (let i = 0; i < 12; i++) {
+        const sy = (i + 0.5) * (FLOOR_H / 12);
+        const sz = -12.25 - i * 0.5;
+        addBldgBox(0, sy - 0.14, sz, 3.0, 0.28, 0.54, wallMat, false);
+      }
+
+      // --- FLOOR 2 (2ND FLOOR — LANDING & WEST RECORDS ROOM, y = 3.8) ---
+      const y2 = FLOOR_H;
+      // Floor 2 slab with stairwell cutout at x in [-1.6, 1.6], z in [-12, -18]
+      addBldgBox(0, y2 - 0.1, -3.5, 7.2, 0.2, 17.0, floorMat, false);     // South hallway slab
+      addBldgBox(1.5, y2 - 0.1, -19.2, 10.2, 0.2, 2.6, floorMat, false);  // North stair landing
+      addBldgBox(-6.8, y2 - 0.1, -10.0, 7.2, 0.2, 8.8, floorMat, false);  // West Records Room slab
+      addBldgBox(3.3, y2 - 0.1, -15.0, 3.2, 0.2, 6.2, floorMat, false);   // Flight 2 stair base strip
+
+      // 2nd Floor South Window Wall (open cutout overlooking railway tracks!)
+      addBldgBox(0, y2 + 0.55, 5.4, 7.6, 1.1, 0.4, wallMat);   // Window sill
+      addBldgBox(0, y2 + 3.25, 5.4, 7.6, 1.1, 0.4, wallMat);   // Window header
+      addBldgBox(-3.5, y2 + 1.9, -0.5, 0.4, FLOOR_H, 12.0, wallMat); // West hallway south
+      addBldgBox(-3.5, y2 + 1.9, -17.2, 0.4, FLOOR_H, 6.8, wallMat); // West hallway north
+      addBldgBox(5.1, y2 + 1.9, -7.5, 0.4, FLOOR_H, 26.2, wallMat);  // East outer wall
+      addBldgBox(1.5, y2 + 1.9, -20.5, 10.6, FLOOR_H, 0.4, wallMat); // North outer wall
+
+      // West Wing: RECORDS ROOM on 2nd Floor (x = -3.5..-10.4, z = -5.8..-14.2)
+      addBldgBox(-10.4, y2 + 1.9, -10.0, 0.4, FLOOR_H, 8.8, wallMat);
+      addBldgBox(-6.9, y2 + 1.9, -5.8, 7.4, FLOOR_H, 0.4, wallMat);
+      addBldgBox(-6.9, y2 + 1.9, -14.2, 7.4, FLOOR_H, 0.4, wallMat);
+      addBldgBox(-7.4, y2 + 0.42, -9.8, 1.8, 0.84, 1.0, woodMat, true);  // Wooden desk
+      addBldgBox(-9.5, y2 + 0.65, -7.2, 0.9, 1.3, 0.8, metalMat, true);  // Filing cabinet
+
+      // Flight 2 Staircase (2nd Floor y=3.8 -> 3rd Floor y=7.6, x in [1.9, 4.7], z: -18 -> -12)
+      for (let i = 0; i < 12; i++) {
+        const sy = y2 + (i + 0.5) * (FLOOR_H / 12);
+        const sz = -17.75 + i * 0.5;
+        addBldgBox(3.3, sy - 0.14, sz, 2.8, 0.28, 0.54, wallMat, false);
+      }
+
+      // --- FLOOR 3 (3RD FLOOR — SEALED ROOM & CLOCK PUZZLE, y = 7.6) ---
+      const y3 = FLOOR_H * 2;
+      addBldgBox(1.2, y3 - 0.1, -3.5, 10.0, 0.2, 17.0, floorMat, false);  // Main 3rd floor slab
+      addBldgBox(7.8, y3 - 0.1, -8.5, 6.6, 0.2, 9.0, floorMat, false);    // East Sealed Room slab
+      addBldgBox(2.0, y3 + 3.7, -7.5, 22.0, 0.2, 27.0, wallMat, false);   // Building Roof slab
+
+      // 3rd Floor South Window Wall (high overview of railway tracks & signal!)
+      addBldgBox(0, y3 + 0.55, 5.4, 9.6, 1.1, 0.4, wallMat);
+      addBldgBox(0, y3 + 3.25, 5.4, 9.6, 1.1, 0.4, wallMat);
+      addBldgBox(-3.5, y3 + 1.9, -3.5, 0.4, FLOOR_H, 18.0, wallMat);
+      addBldgBox(1.5, y3 + 1.9, -12.2, 10.4, FLOOR_H, 0.4, wallMat); // North guard wall on 3rd floor
+
+      // East Wing: SEALED ROOM on 3rd Floor (x = 4.6..11.0, z = -4.2..-12.8)
+      addBldgBox(11.0, y3 + 1.9, -8.5, 0.4, FLOOR_H, 9.0, wallMat);
+      addBldgBox(7.8, y3 + 1.9, -4.2, 6.8, FLOOR_H, 0.4, wallMat);
+      addBldgBox(7.8, y3 + 1.9, -12.8, 6.8, FLOOR_H, 0.4, wallMat);
+
+      // Lighting across all 3 floors
+      corridorLamp = new THREE.PointLight(0xb8d9c4, 1.25, 15);
+      corridorLamp.position.set(0, 3.3, -4.5);
+      envBuilding.add(corridorLamp);
+
+      const f2Lamp = new THREE.PointLight(0xe0a958, 1.0, 12);
+      f2Lamp.position.set(-7.0, y2 + 2.6, -10.0);
+      const f2HallLamp = new THREE.PointLight(0x9fb8c9, 0.85, 13);
+      f2HallLamp.position.set(0.5, y2 + 3.1, -14.0);
+      envBuilding.add(f2Lamp, f2HallLamp);
+
+      const f3Lamp = new THREE.PointLight(0x88b4c4, 1.0, 13);
+      f3Lamp.position.set(7.8, y3 + 2.8, -8.5);
+      const f3HallLamp = new THREE.PointLight(0xaec4b8, 0.8, 13);
+      f3HallLamp.position.set(1.5, y3 + 3.1, -6.5);
+      envBuilding.add(f3Lamp, f3HallLamp);
+
+      // Interactive Clues & Props placed across Ground, 2nd, and 3rd Floors
+      function addProp(id, label, x, y, z, color, geo, sceneFilter = "building") {
+        const mat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.28, roughness: 0.5 });
+        const m = new THREE.Mesh(geo, mat);
+        m.position.set(x, y, z);
+        envBuilding.add(m);
+        interactiveObjects.push({ id, label, x, y, z, sceneFilter, mesh: m });
+        return m;
+      }
+
+      // Ground Floor optional newspaper
+      addProp("opt_news", "[E] Read Damp Newspaper Clipping (Ground Floor)", -2.4, 0.15, -2.5, 0xbfc4c8, new THREE.BoxGeometry(0.42, 0.02, 0.34));
+
+      // 2nd Floor Records Room (3 Essential Clues + Optional Cassette)
+      addProp("clue_photo", "[E] Examine Old Photograph (2nd Floor)", -7.0, y2 + 0.88, -9.6, 0xd8c49a, new THREE.BoxGeometry(0.36, 0.03, 0.28));
+      addProp("clue_register", "[E] Read Watchman's Register (2nd Floor)", -7.8, y2 + 0.88, -9.9, 0x8a5c3c, new THREE.BoxGeometry(0.42, 0.05, 0.32));
+      addProp("clue_ticket", "[E] Inspect Old Train Ticket (2nd Floor Drawer)", -9.1, y2 + 1.05, -7.2, 0xdccaa4, new THREE.BoxGeometry(0.24, 0.03, 0.14));
+      addProp("opt_cassette", "[E] Listen to Old Audio Cassette (2nd Floor)", -8.8, y2 + 0.18, -12.6, 0x3b4450, new THREE.BoxGeometry(0.24, 0.06, 0.16));
+
+      // 3rd Floor Sealed Room (Stopped Wall Clock, Brass Bell & Meera's Note)
+      addProp("opt_note", "[E] Read Meera's Handwritten Note (3rd Floor)", 5.8, y3 + 0.18, -11.4, 0xe8d9b8, new THREE.BoxGeometry(0.28, 0.02, 0.22));
+      const clockObj = addProp("puzzle_clock", "[E] Inspect Stopped Clock & Brass Bell (3rd Floor)", 10.5, y3 + 1.65, -8.5, 0xc99c4a, new THREE.CylinderGeometry(0.48, 0.48, 0.12, 20));
+      clockObj.rotation.z = Math.PI / 2;
+
+      addBldgBox(9.1, y3 + 0.48, -8.5, 0.7, 0.96, 0.7, woodMat, true);
+      const bellMesh = new THREE.Mesh(
+        new THREE.ConeGeometry(0.16, 0.28, 12),
+        new THREE.MeshStandardMaterial({ color: 0xd4a442, metalness: 0.85, roughness: 0.25 })
+      );
+      bellMesh.position.set(9.1, y3 + 1.12, -8.5);
+      bellMesh.name = "brass-bell";
+      envBuilding.add(bellMesh);
+
+      // Ground Floor South Exit Door (Scene 10/11)
+      sealedDoorMesh = addProp("exit_door", "[E] Approach Entrance Door (Ground Floor)", 0, 1.4, 4.95, 0x3a281d, new THREE.BoxGeometry(1.9, 2.8, 0.15));
+
+      // Scene 6: Human-shaped shadow silhouette standing on the 2nd-floor stair landing!
+      shadowEntity = new THREE.Group();
+      const shMat = new THREE.MeshBasicMaterial({ color: 0x030406 });
+      const shBody = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 1.65, 10), shMat);
+      shBody.position.y = 0.85;
+      const shHead = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 10), shMat);
+      shHead.position.y = 1.82;
+      shadowEntity.add(shBody, shHead);
+      shadowEntity.position.set(0.3, y2, -18.8);
+      shadowEntity.visible = false;
+      envBuilding.add(shadowEntity);
+
+      // Scene 10: Watchman tall shadow down wrong corridor + Friend warm flashlight beacon on Ground Floor
+      watchmanShadow = shadowEntity.clone();
+      watchmanShadow.position.set(0.0, 0, -11.5);
+      watchmanShadow.visible = false;
+      envBuilding.add(watchmanShadow);
+
+      friendBeaconLight = new THREE.PointLight(0xffcf78, 0, 12);
+      friendBeaconLight.position.set(0, 1.6, 3.8);
+      envBuilding.add(friendBeaconLight);
+    }
+
+    buildTrainEnv();
+    buildExteriorEnv();
+    buildBuildingEnv();
+
+    // =========================================================================
+    // 6. STORY STATE, FLAGS, DIALOGUE QUEUE & SCENE DIRECTOR
+    // =========================================================================
+    const flags = {
+      SANA_TRUST: false,
+      MEERA_TRUST: false,
+      WATCHMAN_ANSWERED: false,
+      CLUES: new Set(),      // clue_ticket, clue_register, clue_photo_back
+      OPTIONALS: new Set(),  // opt_news, opt_cassette, opt_note
+      clockSolved: false,
+      knockTriggered: false,
+      shadowWithdrew: false,
+      photoFlipped: false,
+      corridorLooped: false,
+    };
+
+    const settings = {
+      subtitles: true,
+      reducedFlashing: false,
+      cameraShake: true,
+      sensitivity: 1.0,
+    };
+
+    const SPEAKER_COLORS = {
+      AARAV: "#e8c47a",
+      ROHAN: "#8ecae6",
+      SANA: "#a8dadc",
+      KABIR: "#95d5b2",
+      MEERA: "#e5989b",
+      "PA ANNOUNCEMENT": "#c9d4e0",
+      "THE WATCHMAN": "#d64545",
+    };
+
+    const state = {
+      phase: "TITLE", // TITLE | TRAIN_1 | TRAIN_2 | EXTERIOR | BUILDING | ESCAPE | ENDING
+      modalOpen: false,
+      elapsed: 0,
+      px: 0, py: 1.55, pz: 1.8,
+      yaw: 0, pitch: 0,
+      flashlightOn: false,
+      trainMoving: true,
+      shakeTimer: 0,
+      stepTimer: 0,
+      bobPhase: 0,
+      clockH: 10,
+      clockM: 0,
+      dialogueQueue: [],
+      dialogueTimer: 0,
+      onQueueDone: null,
+      idleHintTimer: 0,
+      hintLevel: 0,
+    };
+
+    const keys = {};
+    const touchState = { up: false, down: false, left: false, right: false };
+
+    function setObjective(tag, text) {
+      document.getElementById("scene-tag").textContent = tag;
+      document.getElementById("objective-text").textContent = text;
+      const box = document.getElementById("objective-box");
+      box.style.opacity = "1";
+    }
+
+    function queueDialogue(lines, onDone = null) {
+      state.dialogueQueue = lines.slice();
+      state.dialogueTimer = 0;
+      state.onQueueDone = onDone;
+      advanceDialogue();
+    }
+
+    function advanceDialogue() {
+      const box = document.getElementById("subtitle-box");
+      if (state.dialogueQueue.length === 0) {
+        box.style.opacity = "0";
+        const cb = state.onQueueDone;
+        state.onQueueDone = null;
+        if (cb) cb();
+        return;
+      }
+      const line = state.dialogueQueue.shift();
+      if (line.sfx) line.sfx();
+      if (settings.subtitles) {
+        document.getElementById("sub-speaker").textContent = line.speaker;
+        document.getElementById("sub-speaker").style.color = SPEAKER_COLORS[line.speaker] || "#e6dfd4";
+        document.getElementById("sub-text").textContent = line.text;
+        box.style.opacity = "1";
+      } else {
+        box.style.opacity = "0";
+      }
+      state.dialogueTimer = line.dur || Math.max(2.6, Math.min(5.2, line.text.length * 0.055));
+    }
+
+    function fadeTransition(action) {
+      const f = document.getElementById("fx-fade");
+      f.style.opacity = "1";
+      setTimeout(() => {
+        action();
+        setTimeout(() => { f.style.opacity = "0"; }, 220);
+      }, 650);
+    }
+
+    function placeCompanionsInEnv(targetEnv, placements) {
+      Object.values(companions).forEach((c) => {
+        if (c.group.parent) c.group.parent.remove(c.group);
+        targetEnv.add(c.group);
+      });
+      for (const [name, p] of Object.entries(placements)) {
+        const c = companions[name];
+        if (!c) continue;
+        c.group.visible = p.visible !== false;
+        c.group.position.set(p.x, p.y || 0, p.z);
+        c.group.rotation.y = p.ry || 0;
+        c.light.intensity = p.light || 0;
+      }
+    }
+
+    // =========================================================================
+    // 7. SCENE FLOW (EXACTLY MATCHING SCENES 1–11 OF THE SCRIPT)
+    // =========================================================================
+    function startStory() {
+      sfx.init();
+      // Reset flags
+      flags.SANA_TRUST = false;
+      flags.MEERA_TRUST = false;
+      flags.WATCHMAN_ANSWERED = false;
+      flags.CLUES.clear();
+      flags.OPTIONALS.clear();
+      flags.clockSolved = false;
+      flags.knockTriggered = false;
+      flags.shadowWithdrew = false;
+      flags.photoFlipped = false;
+      flags.corridorLooped = false;
+      updateJournalBadge();
+
+      document.getElementById("title-screen").classList.add("hidden");
+      document.getElementById("ending-screen").classList.add("hidden");
+      document.getElementById("settings-modal").classList.add("hidden");
+      document.getElementById("hud").style.display = "block";
+      document.getElementById("reticle").style.display = "block";
+      document.getElementById("fx-memory").style.opacity = "0";
+
+      enterTrainScene1();
+    }
+
+    function enterTrainScene1() {
+      state.phase = "TRAIN_1";
+      state.trainMoving = true;
+      state.flashlightOn = false;
+      envTrain.visible = true;
+      envExterior.visible = false;
+      envBuilding.visible = false;
+      distantRuinTrain.visible = false;
+
+      state.px = 0; state.py = 1.48; state.pz = 1.9;
+      state.yaw = 0; state.pitch = 0;
+
+      placeCompanionsInEnv(envTrain, {
+        Rohan: { x: -0.95, z: -0.6, ry: 0.6 },
+        Sana: { x: 0.95, z: -0.4, ry: -0.7 },
+        Kabir: { x: -0.95, z: -2.1, ry: 0.4 },
+        Meera: { x: 0.95, z: -2.2, ry: -0.4 },
+      });
+
+      sfx.setAmbience("train");
+      setObjective("SCENE 1 — THE NIGHT JOURNEY", "Listen to your friends on the 11:00 PM Dahisar–Mira Road local.");
+
+      queueDialogue([
+        { speaker: "ROHAN", text: "Bhai, Mumbai local mein travel karte karte life ke saare problems solve ho jaate hain." },
+        { speaker: "AARAV", text: "Problems solve nahi hote, bas agle station tak postpone hote hain." },
+        { speaker: "SANA", text: "Tum dono ko har cheez pe joke maarna zaroori hai kya?" },
+        { speaker: "KABIR", text: "Waise, ek cheez bataun? Is route pe ek jagah hai jiske baare mein log ajeeb stories bolte hain." },
+        { speaker: "ROHAN", text: "Lo, shuru ho gaya. Kabir aur uski horror documentary." },
+        { speaker: "KABIR", text: "Dahisar aur Mira Road ke beech ek purani building hai. Bahut saalon se band. Kuch log bolte hain raat ko uski windows mein light dikhti hai." },
+        { speaker: "SANA", text: "Building mein light dikhi toh? Koi guard hoga, koi kaam karta hoga." },
+        { speaker: "ROHAN", text: "Bhoot ko bhi electricity bill bharna padta hoga." },
+        { speaker: "MEERA", text: "Wahan koi nahi jaata. Aur jo gaya hai... woh uske baare mein baat nahi karta.", dur: 4.0 },
+        { speaker: "AARAV", text: "Meera, tumhe kaise pata?" },
+        { speaker: "MEERA", text: "Bas pata hai. Please, us jagah ke paas bhi mat jaana.", dur: 3.8, sfx: () => sfx.meeraMotif() },
+      ], () => triggerTrainStopScene2());
+    }
+
+    function triggerTrainStopScene2() {
+      state.phase = "TRAIN_2";
+      state.trainMoving = false;
+      state.shakeTimer = 1.2;
+      sfx.trainBrake();
+      distantRuinTrain.visible = true;
+      setObjective("SCENE 2 — THE UNEXPECTED STOP", "Look out the right window toward the abandoned building.");
+
+      queueDialogue([
+        { speaker: "PA ANNOUNCEMENT", text: "Attention passengers. Due to an overhead wire failure, train services are temporarily delayed. We regret the inconvenience.", dur: 4.8, sfx: () => sfx.paChime() },
+        { speaker: "ROHAN", text: "Perfect. Ab yahin ghar basa lete hain." },
+        { speaker: "SANA", text: "Kitni der ka delay hai?" },
+        { speaker: "KABIR", text: "Announcement mein thirty minutes bola na?" },
+        { speaker: "AARAV", text: "Guys... look out the window." },
+        { speaker: "KABIR", text: "That's the building. Wahi wali." },
+        { speaker: "ROHAN", text: "Yeh? Isse toh renovation ki zaroorat hai, ghost ki nahi." },
+        { speaker: "MEERA", text: "Humein yahan nahi rukna chahiye.", dur: 3.4 },
+      ], () => showScene3Choice());
+    }
+
+    function showScene3Choice() {
+      openChoice("What should the group do?", [
+        {
+          label: 'A. "Let\'s just wait."',
+          sub: "Sana agrees, though Kabir pushes to look from a distance.",
+          action: () => {
+            flags.SANA_TRUST = true;
+            afterScene3Choice("A");
+          }
+        },
+        {
+          label: 'B. "Let\'s take a closer look."',
+          sub: "Aarav leads the group. Sana becomes more cautious.",
+          action: () => afterScene3Choice("B")
+        },
+        {
+          label: 'C. "Meera, tell us what you know."',
+          sub: "Press Meera gently — unlocks deeper truth later.",
+          action: () => {
+            flags.MEERA_TRUST = true;
+            afterScene3Choice("C");
+          }
+        }
+      ]);
+    }
+
+    function afterScene3Choice(pick) {
+      const winLight = distantRuinTrain.getObjectByName("upper-window-light");
+      if (winLight) winLight.visible = true;
+
+      const lines = [];
+      if (pick === "B") {
+        lines.push({ speaker: "AARAV", text: "Bas thoda sa dekh ke wapas aa jaayenge. Koi andar nahi jaayega." });
+        lines.push({ speaker: "SANA", text: "Tum log 'thoda sa' bolke hamesha problem mein padte ho." });
+      } else if (pick === "C") {
+        lines.push({ speaker: "MEERA", text: "Tum samajh nahi rahe. Wahan jo hai, woh tumhe dekh raha hai.", dur: 4.0 });
+      } else {
+        lines.push({ speaker: "SANA", text: "Good call. Wait karte hain." });
+      }
+      lines.push({ speaker: "KABIR", text: "Wait... did you see that light in the upper window? Chalo, sirf bahar se dekhte hain!", sfx: () => sfx.knock(0.18) });
+
+      queueDialogue(lines, () => fadeTransition(enterExteriorScene4));
+    }
+
+    function enterExteriorScene4() {
+      state.phase = "EXTERIOR";
+      envTrain.visible = false;
+      envExterior.visible = true;
+      envBuilding.visible = false;
+      sfx.setAmbience("outdoor");
+
+      // Exact opening continuity from Section 2.2 (Muddy clearing facing Arched Entrance)
+      state.px = 0; state.py = 1.62; state.pz = 4.2;
+      state.yaw = 0; state.pitch = 0.08;
+
+      placeCompanionsInEnv(envExterior, {
+        Rohan: { x: -2.1, z: -4.8, ry: 0.4 },
+        Sana: { x: -1.3, z: -4.4, ry: 0.2 },
+        Kabir: { x: 3.1, z: -2.2, ry: -0.5 },
+        Meera: { x: 0.9, z: 1.4, ry: 0.0 },
+      });
+
+      setObjective("SCENE 4 — THE MUDDY CLEARING", "Walk past the tracks and examine the arched entrance ahead.");
+      queueDialogue([
+        { speaker: "ROHAN", text: "Bhai, andar sach mein jaana hai? Bahar se hi kaafi creepy hai." },
+        { speaker: "AARAV", text: "Bas entrance tak. Phir decide karenge." },
+        { speaker: "KABIR", text: "Window frames dekho... lagta hai andar sab kuch waise ka waisa pada hai." },
+        { speaker: "SANA", text: "Mujhe yeh jagah bilkul pasand nahi aa rahi." },
+        { speaker: "MEERA", text: "Agar andar gaye, toh awaaz sunke upar mat jaana.", dur: 3.8 },
+        { speaker: "AARAV", text: "Kaisi awaaz?" },
+      ]);
+    }
+
+    function enterBuildingScene5() {
+      state.phase = "BUILDING";
+      envTrain.visible = false;
+      envExterior.visible = false;
+      envBuilding.visible = true;
+      sfx.setAmbience("building");
+      sfx.doorGroan();
+
+      state.px = 0; state.py = 1.62; state.pz = 3.2;
+      state.yaw = 0; state.pitch = 0;
+      state.flashlightOn = true;
+      state.idleHintTimer = 0;
+
+      placeCompanionsInEnv(envBuilding, {
+        Rohan: { x: -1.3, z: 1.2, ry: 0.4, light: 0.65 },
+        Sana: { x: 1.2, z: 1.4, ry: -0.4, light: 0.55 },
+        Kabir: { x: -1.1, z: -2.0, ry: 0.2, light: 0.65 },
+        Meera: { x: 1.4, z: -1.6, ry: -0.2, light: 0 },
+      });
+
+      setObjective("SCENE 5 — INSIDE THE BUILDING", "Explore the corridor (F: Flashlight). Check the staircase and side rooms.");
+      queueDialogue([
+        { speaker: "ROHAN", text: "Okay... abhi bhi time hai wapas jaane ka." },
+        { speaker: "KABIR", text: "Tu hi toh sabse pehle adventure bol raha tha." },
+        { speaker: "ROHAN", text: "Maine adventure bola tha, haunted property inspection nahi." },
+        { speaker: "SANA", text: "Shhh. Suno... ticking ki awaaz aa rahi hai." },
+        { speaker: "AARAV", text: "Sab saath mein rehna. Koi akela nahi jaayega." },
+        { speaker: "MEERA", text: "Yahan pehle bhi log aaye the... Mujhe sab kuch yaad nahi aata." },
+      ]);
+    }
+
+    function triggerStaircaseKnocksScene6() {
+      flags.knockTriggered = true;
+      shadowEntity.visible = true;
+      setObjective("SCENE 6 — THE KNOCKING ABOVE", "Look up the staircase landing, then investigate the West Records Room.");
+
+      // Three deliberate knocks, each louder & closer (Section 6 Scene 6)
+      sfx.knock(0.18);
+      setTimeout(() => sfx.knock(0.28), 650);
+      setTimeout(() => sfx.knock(0.40), 1300);
+
+      queueDialogue([
+        { speaker: "SANA", text: "Guys... upar koi hai." },
+        { speaker: "KABIR", text: "Ho sakta hai koi caretaker ho." },
+        { speaker: "ROHAN", text: "Caretaker? Is building mein? Raat ke gyarah baje?" },
+        { speaker: "AARAV", text: "Kabir, torch upar maar." },
+        { speaker: "ROHAN", text: "Maine kuch dekha! Please bolo tum sabne bhi dekha.", dur: 3.2 },
+        { speaker: "MEERA", text: "Uske peeche mat jaana. Woh chahta hai ki hum alag ho jaayein." },
+        { speaker: "MEERA", text: "Woh pehle awaaz deta hai. Phir naam leta hai.", dur: 3.6, sfx: () => sfx.watchmanVoice(-0.6) },
+      ], () => {
+        setObjective("SCENE 7–8 — 2ND FLOOR RECORDS ROOM", "Climb the stairs to the 2nd Floor West Records Room to find 3 clues.");
+      });
+    }
+
+    function triggerMeeraMemoryScene9() {
+      flags.clockSolved = true;
+      sfx.setAmbience("silence");
+      sfx.meeraMotif();
+      document.getElementById("fx-memory").style.opacity = "1";
+      setObjective("SCENE 9 — MEERA'S MEMORY", "Listen to Meera.");
+
+      const lines = [
+        { speaker: "MEERA", text: "Pandrah saal pehle... main aur mere chaar dost yahan aaye the.", dur: 3.8 },
+        { speaker: "AARAV", text: "Tum? Lekin tum toh humare saath train mein thi." },
+        { speaker: "MEERA", text: "Main us raat bhi ek local se utri thi. Humne bhi socha tha bas thodi der dekh ke chale jaayenge.", dur: 4.4 },
+        { speaker: "MEERA", text: "Usne humare naam bulaye. Hum paanch alag ho gaye. Main bell ke paas reh gayi.", dur: 4.2 },
+        { speaker: "MEERA", text: "Meri body kabhi nahi mili. Par meri awaaz... yahin reh gayi.", dur: 4.0 },
+        { speaker: "MEERA", text: "Main Meera hoon. Lekin woh Meera nahi jo tumhare saath train mein baithi thi. Main us raat ki yaad hoon.", dur: 4.8 },
+        { speaker: "MEERA", text: "Woh paanch log chahta hai. Jab bell bajti hai, woh group ko count karta hai. Agar hum usse jawab dein, woh humein yahin rok lega.", dur: 5.0 },
+      ];
+      if (flags.MEERA_TRUST) {
+        lines.push({ speaker: "MEERA", text: "Aarav... tumne mujh par bharosa kiya. Bell ko tod do, warna yeh raat phir se shuru hogi.", dur: 4.4 });
+      }
+      queueDialogue(lines, () => startWatchmanCallsScene10());
+    }
+
+    function startWatchmanCallsScene10() {
+      state.phase = "ESCAPE";
+      document.getElementById("fx-memory").style.opacity = "0";
+      sfx.setAmbience("building");
+      watchmanShadow.visible = true;
+      friendBeaconLight.intensity = 2.4;
+
+      // Move friends near the south entrance door calling Aarav
+      placeCompanionsInEnv(envBuilding, {
+        Rohan: { x: -0.9, z: 3.8, ry: Math.PI, light: 1.2 },
+        Sana: { x: 0.9, z: 3.9, ry: Math.PI, light: 1.1 },
+        Kabir: { x: -0.3, z: 4.2, ry: Math.PI, light: 1.0 },
+        Meera: { x: 1.2, z: 3.1, ry: Math.PI, light: 0 },
+      });
+
+      setObjective("SCENE 10 — THE WATCHMAN CALLS", "Head down the stairs to the Ground Floor South Entrance. Follow your friends' flashlights!");
+      queueDialogue([
+        { speaker: "THE WATCHMAN", text: "Tum paanchon... phir aa gaye? Aarav...", dur: 3.8, sfx: () => sfx.watchmanVoice(-0.8) },
+        { speaker: "ROHAN", text: "Aarav! Idhar! South entrance pe aa, jaldi!", dur: 3.2 },
+        { speaker: "SANA", text: "Us awaaz ke peeche mat jaana! Rohan ki awaaz yahan se aa rahi hai!" },
+        { speaker: "MEERA", text: "Mere saath raho. Uski awaaz ko jawab mat dena." },
+      ]);
+    }
+
+    function showFinalChoiceScene11() {
+      const canGood = flags.CLUES.size >= 3;
+      queueDialogue([
+        { speaker: "AARAV", text: "Meera, chalo. Hum sab saath jaayenge." },
+        { speaker: "MEERA", text: "Main bahar nahi aa sakti. Jab tak bell ki awaaz mujhe yahan baandhe rakhti hai, main is building se nahi nikal sakti.", dur: 4.5 },
+        { speaker: "MEERA", text: "Is baar faisla tumhara hai.", dur: 3.0 },
+      ], () => {
+        openChoice("Scene 11 — What will Aarav do?", [
+          {
+            label: "Break the brass bell (End the 15-year cycle)",
+            sub: canGood ? "Requires all 3 clues (Unlocked)" : "Locked — find all 3 Records Room clues first",
+            disabled: !canGood,
+            action: () => triggerEnding("GOOD")
+          },
+          {
+            label: "Run through the open entrance immediately",
+            sub: "Escape with Rohan, Sana, and Kabir — leave Meera behind",
+            action: () => triggerEnding("BAD")
+          },
+          {
+            label: "Answer the Watchman and ring the brass bell",
+            sub: "Step back toward the darkness and call out",
+            action: () => triggerEnding("SECRET")
+          }
+        ]);
+      });
+    }
+
+    function triggerEnding(type) {
+      state.phase = "ENDING";
+      state.modalOpen = true;
+      if (document.pointerLockElement) document.exitPointerLock();
+      sfx.setAmbience("silence");
+
+      const badge = document.getElementById("ending-badge");
+      const title = document.getElementById("ending-title");
+      const desc = document.getElementById("ending-desc");
+      const pc = document.getElementById("post-credit-box");
+      pc.style.display = "none";
+
+      if (type === "GOOD") {
+        sfx.bellBreak();
+        setTimeout(() => sfx.meeraMotif(), 600);
+        badge.textContent = "GOOD ENDING";
+        badge.style.color = "#8fd19e";
+        title.textContent = "THE LAST TRAIN";
+        desc.textContent =
+          "Aarav shatters the brass bell. The echoing count cuts off mid-note. Meera smiles for the first time and fades peacefully as dawn breaks over the Dahisar–Mira Road railway line. A morning local passes in the distance — in the window reflection, Meera is no longer there. Some journeys end when we stop answering.";
+        if (flags.OPTIONALS.size >= 3) {
+          pc.style.display = "block";
+          pc.textContent =
+            'POST-CREDIT STING: On the back of the faded photograph, one new handwritten line appears — "Thank you for remembering me."';
+        }
+      } else if (type === "BAD") {
+        sfx.paChime();
+        setTimeout(() => sfx.watchmanVoice(0), 700);
+        badge.textContent = "BAD ENDING";
+        badge.style.color = "#d49b4b";
+        title.textContent = "FIVE AGAIN";
+        desc.textContent =
+          'The four friends sprint back to the waiting local and laugh with relief. Suddenly, the PA repeats the delay announcement. The fluorescent lights flicker, and the empty fifth metal seat creaks. A familiar dry voice whispers: "Agli baar... paanch poore hone chahiye."';
+      } else {
+        sfx.bell(0);
+        setTimeout(() => sfx.watchmanVoice(0), 500);
+        badge.textContent = "SECRET ENDING";
+        badge.style.color = "#d64545";
+        title.textContent = "THE FIFTH VOICE — 5";
+        desc.textContent =
+          "Aarav answers the Watchman and rings the brass bell. Five sets of footsteps become ten, then many. Back inside the 11:00 PM local, a new group of friends jokes by the window — while Aarav's distant, distorted voice whispers from outside the glass.";
+      }
+
+      document.getElementById("ending-screen").classList.remove("hidden");
+    }
+
+    // =========================================================================
+    // 8. MODALS: CHOICES, PHOTOGRAPH INSPECTION, CLOCK PUZZLE, JOURNAL
+    // =========================================================================
+    function openChoice(title, options) {
+      state.modalOpen = true;
+      if (document.pointerLockElement) document.exitPointerLock();
+      document.getElementById("choice-title").textContent = title;
+      const list = document.getElementById("choice-list");
+      list.innerHTML = "";
+      options.forEach((opt) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "choice-opt";
+        b.disabled = Boolean(opt.disabled);
+        b.innerHTML = `${opt.label}${opt.sub ? `<small>${opt.sub}</small>` : ""}`;
+        b.addEventListener("click", () => {
+          document.getElementById("choice-modal").classList.add("hidden");
+          state.modalOpen = false;
+          opt.action();
+        });
+        list.appendChild(b);
+      });
+      document.getElementById("choice-modal").classList.remove("hidden");
+    }
+
+    function drawOldPhotograph(showBack) {
+      const c = document.getElementById("photo-canvas");
+      const ctx = c.getContext("2d");
+      c.style.display = "block";
+      if (!showBack) {
+        // Sepia/B&W vintage photo of 5 friends outside the abandoned building
+        ctx.fillStyle = "#2b251f"; ctx.fillRect(0, 0, c.width, c.height);
+        ctx.fillStyle = "#483f35"; ctx.fillRect(140, 18, 200, 130); // Ruin silhouette
+        ctx.fillStyle = "#1c1814";
+        for (let wx = 160; wx <= 310; wx += 45) ctx.fillRect(wx, 40, 24, 34);
+        // 5 silhouettes (Meera in center)
+        [120, 180, 240, 300, 360].forEach((x, idx) => {
+          ctx.fillStyle = idx === 2 ? "#c7a98b" : "#8d7c6b";
+          ctx.beginPath(); ctx.arc(x, 128, 13, 0, Math.PI * 2); ctx.fill();
+          ctx.fillRect(x - 14, 142, 28, 66);
+        });
+        ctx.fillStyle = "#d9c8ae"; ctx.font = "13px Georgia";
+        ctx.fillText("15 YEARS AGO — Five friends outside the building (Center: Meera)", 24, 206);
+      } else {
+        ctx.fillStyle = "#d4c4a6"; ctx.fillRect(0, 0, c.width, c.height);
+        ctx.fillStyle = "#3a291e"; ctx.font = "italic 22px Georgia";
+        ctx.fillText("19 November — 15 Years Ago", 42, 68);
+        ctx.font = "bold 20px Georgia";
+        ctx.fillText('"Five came in. Four came back."', 42, 118);
+        ctx.fillStyle = "#7a1f24"; ctx.font = "italic 19px Georgia";
+        ctx.fillText('"Do not answer when the bell calls."', 42, 162);
+      }
+    }
+
+    let currentInspectId = null;
+
+    function openInspect(id, title, body, isPhoto = false) {
+      state.modalOpen = true;
+      currentInspectId = id;
+      if (document.pointerLockElement) document.exitPointerLock();
+      document.getElementById("inspect-title").textContent = title;
+      document.getElementById("inspect-body").textContent = body;
+      const flipBtn = document.getElementById("btn-flip-photo");
+      const pCanvas = document.getElementById("photo-canvas");
+      if (isPhoto) {
+        flags.photoFlipped = false;
+        drawOldPhotograph(false);
+        flipBtn.style.display = "inline-block";
+        flipBtn.textContent = "Flip Photograph (Read Back)";
+      } else {
+        pCanvas.style.display = "none";
+        flipBtn.style.display = "none";
+      }
+      document.getElementById("inspect-modal").classList.remove("hidden");
+    }
+
+    document.getElementById("btn-flip-photo").addEventListener("click", () => {
+      flags.photoFlipped = !flags.photoFlipped;
+      drawOldPhotograph(flags.photoFlipped);
+      if (flags.photoFlipped) {
+        flags.CLUES.add("clue_photo_back");
+        updateJournalBadge();
+        document.getElementById("inspect-body").textContent =
+          'Handwritten on the faded reverse side: "Five came in. Four came back. Do not answer when the bell calls." (Added to Journal)';
+      }
+    });
+
+    document.getElementById("btn-close-inspect").addEventListener("click", () => {
+      document.getElementById("inspect-modal").classList.add("hidden");
+      state.modalOpen = false;
+      if (currentInspectId === "clue_photo") {
+        queueDialogue([
+          { speaker: "AARAV", text: "Guys, idhar aao... yeh photo dekho." },
+          { speaker: "KABIR", text: "Yeh building toh same hai. Lekin photo kitni purani hai?" },
+          { speaker: "ROHAN", text: "Meera? Yeh tum jaisi kyun lag rahi hai?" },
+          { speaker: "MEERA", text: "Photo neeche rakho, Aarav. Main tumhe bachana chahti thi." },
+          { speaker: "SANA", text: "Kis se bachana chahti thi?" },
+          { speaker: "MEERA", text: "Is building se. Aur us cheez se jo abhi bhi yahin hai." },
+        ]);
+      }
+      checkAllCluesLine();
+    });
+
+    function checkAllCluesLine() {
+      if (flags.CLUES.size === 3 && !flags.clockSolved) {
+        setObjective("SCENE 8 — 3RD FLOOR SEALED ROOM", "Climb the 2nd staircase to the 3rd Floor East Sealed Room and set the clock.");
+        queueDialogue([
+          { speaker: "KABIR", text: "Yeh sab fifteen years purana hai. Aur time dekho — eleven thirty." },
+          { speaker: "SANA", text: "Train eleven baje ruki thi. Phir aadhe ghante baad bell baji." },
+          { speaker: "MEERA", text: "Bell mat bajana. Please. Is baar nahi." },
+        ]);
+      }
+    }
+
+    function updateJournalBadge() {
+      document.getElementById("clue-count").textContent = String(flags.CLUES.size);
+    }
+
+    function renderJournal() {
+      document.getElementById("j-key-count").textContent = String(flags.CLUES.size);
+      document.getElementById("j-opt-count").textContent = String(flags.OPTIONALS.size);
+      const list = document.getElementById("journal-list");
+      list.innerHTML = "";
+      const entries = [
+        ["clue_ticket", "Old Train Ticket", "Dahisar–Mira Road route. Delayed at 11:00 PM."],
+        ["clue_register", "Watchman's Register", '"Power failed. Five entered the old quarters. Bell rang at 11:30."'],
+        ["clue_photo_back", "Photograph (Reverse)", 'Meera in center. "Five came in. Four came back. Do not answer when the bell calls."'],
+        ["opt_news", "Optional: Newspaper Clipping", "Missing young woman near the Dahisar–Mira Road tracks 15 years ago."],
+        ["opt_cassette", "Optional: Audio Cassette", "Five friends laughing inside an empty room... then a brass bell rings."],
+        ["opt_note", "Optional: Meera's Note", '"If you can hear me, do not let him count you."'],
+      ];
+      let any = false;
+      entries.forEach(([key, title, desc]) => {
+        if (flags.CLUES.has(key) || flags.OPTIONALS.has(key)) {
+          any = true;
+          const div = document.createElement("div");
+          div.className = "clue-item";
+          div.innerHTML = `<strong>${title}</strong>${desc}`;
+          list.appendChild(div);
+        }
+      });
+      if (!any) {
+        list.innerHTML = '<div class="clue-item">No clues collected yet. Explore the building and inspect objects with [E].</div>';
+      }
+    }
+
+    // Stopped Clock Canvas Renderer
+    function drawClockFace() {
+      const c = document.getElementById("clock-canvas");
+      const ctx = c.getContext("2d");
+      const r = c.width / 2;
+      ctx.clearRect(0, 0, c.width, c.height);
+      ctx.fillStyle = "#221c17"; ctx.beginPath(); ctx.arc(r, r, r - 4, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "#b8965c"; ctx.lineWidth = 2;
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2 - Math.PI / 2;
+        ctx.beginPath();
+        ctx.moveTo(r + Math.cos(a) * (r - 18), r + Math.sin(a) * (r - 18));
+        ctx.lineTo(r + Math.cos(a) * (r - 8), r + Math.sin(a) * (r - 8));
+        ctx.stroke();
+      }
+      // Hour hand
+      const ha = ((state.clockH % 12) + state.clockM / 60) / 12 * Math.PI * 2 - Math.PI / 2;
+      ctx.strokeStyle = "#f0e2c8"; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.moveTo(r, r); ctx.lineTo(r + Math.cos(ha) * 46, r + Math.sin(ha) * 46); ctx.stroke();
+      // Minute hand
+      const ma = (state.clockM / 60) * Math.PI * 2 - Math.PI / 2;
+      ctx.strokeStyle = "#d49b4b"; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.moveTo(r, r); ctx.lineTo(r + Math.cos(ma) * 68, r + Math.sin(ma) * 68); ctx.stroke();
+
+      document.getElementById("clock-readout").textContent =
+        `${String(state.clockH).padStart(2, "0")}:${String(state.clockM).padStart(2, "0")}`;
+    }
+
+    function openClockPuzzle() {
+      state.modalOpen = true;
+      if (document.pointerLockElement) document.exitPointerLock();
+      drawClockFace();
+      document.getElementById("clock-modal").classList.remove("hidden");
+    }
+
+    document.getElementById("btn-hr-minus").addEventListener("click", () => { state.clockH = state.clockH === 1 ? 12 : state.clockH - 1; sfx.clockTick(); drawClockFace(); });
+    document.getElementById("btn-hr-plus").addEventListener("click", () => { state.clockH = state.clockH === 12 ? 1 : state.clockH + 1; sfx.clockTick(); drawClockFace(); });
+    document.getElementById("btn-min-minus").addEventListener("click", () => { state.clockM = (state.clockM + 45) % 60; sfx.clockTick(); drawClockFace(); });
+    document.getElementById("btn-min-plus").addEventListener("click", () => { state.clockM = (state.clockM + 15) % 60; sfx.clockTick(); drawClockFace(); });
+    document.getElementById("btn-clock-cancel").addEventListener("click", () => {
+      document.getElementById("clock-modal").classList.add("hidden");
+      state.modalOpen = false;
+    });
+
+    function submitClock(ringBell) {
+      document.getElementById("clock-modal").classList.add("hidden");
+      state.modalOpen = false;
+      if (state.clockH === 11 && state.clockM === 30) {
+        if (ringBell) {
+          flags.WATCHMAN_ANSWERED = true;
+          sfx.bell(0);
+          state.shakeTimer = 0.7;
+          queueDialogue([
+            { speaker: "THE WATCHMAN", text: "Paanch... ab koi nahi jaayega.", dur: 3.4, sfx: () => sfx.watchmanVoice(0) },
+            { speaker: "MEERA", text: "Nahi! Tumne bell baja di... ab jaldi bahar bhaago!", dur: 3.4 },
+          ], () => triggerMeeraMemoryScene9());
+        } else {
+          sfx.click();
+          triggerMeeraMemoryScene9();
+        }
+      } else {
+        // Wrong time: brief scare & reset (never kills player per Section 6 Scene 8)
+        sfx.knock(0.32);
+        state.shakeTimer = 0.45;
+        state.clockH = 10; state.clockM = 0;
+        queueDialogue([{ speaker: "SANA", text: "Woh galat time tha... register aur ticket phir se check karo (Tab)." }]);
+      }
+    }
+
+    document.getElementById("btn-clock-silent").addEventListener("click", () => submitClock(false));
+    document.getElementById("btn-clock-ring").addEventListener("click", () => submitClock(true));
+
+    // =========================================================================
+    // 9. INTERACTION & COLLISION LOGIC
+    // =========================================================================
+    function findNearestInteractable() {
+      if (state.phase === "EXTERIOR") {
+        if (Math.hypot(state.px - 0, state.pz - (-9.5)) < 2.8) {
+          return { id: "enter_building", label: "[E] Enter the Abandoned Building" };
+        }
+        return null;
+      }
+      if (state.phase === "BUILDING" || state.phase === "ESCAPE") {
+        let best = null, bestD = 2.4;
+        for (const obj of interactiveObjects) {
+          if (obj.id === "exit_door" && state.phase !== "ESCAPE") continue;
+          if (obj.id === "puzzle_clock" && flags.clockSolved) continue;
+          const d = Math.hypot(state.px - obj.x, (state.py - 0.6) - obj.y, state.pz - obj.z);
+          if (d < bestD) { bestD = d; best = obj; }
+        }
+        return best;
+      }
+      return null;
+    }
+
+    function interact() {
+      if (state.modalOpen) return;
+      const target = findNearestInteractable();
+      if (!target) return;
+
+      if (target.id === "enter_building") {
+        fadeTransition(enterBuildingScene5);
+        return;
+      }
+      if (target.id === "clue_photo") {
+        openInspect(
+          "clue_photo",
+          "Dusty Black-and-White Photograph",
+          "Five young friends stand outside this exact building. The girl in the center looks unmistakably like Meera.",
+          true
+        );
+        return;
+      }
+      if (target.id === "clue_register") {
+        flags.CLUES.add("clue_register");
+        updateJournalBadge();
+        openInspect(
+          "clue_register",
+          "Watchman's Logbook Register",
+          'A damp ink entry dated 15 years ago reads: "Power failed. Five entered the old quarters. Bell rang at 11:30." (Added to Journal)'
+        );
+        return;
+      }
+      if (target.id === "clue_ticket") {
+        flags.CLUES.add("clue_ticket");
+        updateJournalBadge();
+        openInspect(
+          "clue_ticket",
+          "Old Western Line Train Ticket",
+          "Stamped Dahisar → Mira Road, 15 years ago. Departure delay scribbled on the margin: ~11:00 PM. (Added to Journal)"
+        );
+        return;
+      }
+      if (target.id === "opt_news") {
+        flags.OPTIONALS.add("opt_news");
+        openInspect("opt_news", "Damp Newspaper Clipping", "A torn local column reports a young woman who vanished near the Dahisar–Mira Road railway tracks 15 years ago.");
+        return;
+      }
+      if (target.id === "opt_cassette") {
+        flags.OPTIONALS.add("opt_cassette");
+        sfx.bell(0.3);
+        openInspect("opt_cassette", "Old Audio Cassette", "You press play: a few seconds of five friends laughing softly in an empty room... followed by a single brass bell chime.");
+        return;
+      }
+      if (target.id === "opt_note") {
+        flags.OPTIONALS.add("opt_note");
+        openInspect("opt_note", "Handwritten Note from Meera", '"If you can hear me, do not let him count you."');
+        return;
+      }
+      if (target.id === "puzzle_clock") {
+        openClockPuzzle();
+        return;
+      }
+      if (target.id === "exit_door" && state.phase === "ESCAPE") {
+        showFinalChoiceScene11();
+      }
+    }
+
+    function collides(x, z, r) {
+      if (state.phase === "EXTERIOR") {
+        return x < -9.5 || x > 9.5 || z > 9.5 || z < -9.0;
+      }
+      if (state.phase === "BUILDING" || state.phase === "ESCAPE") {
+        const feetY = state.py - 1.5;
+        const headY = state.py + 0.15;
+        for (let i = 0; i < bldgColliders.length; i++) {
+          const b = bldgColliders[i];
+          if (headY < b.minY || feetY > b.maxY) continue;
+          const cx = Math.max(b.minX, Math.min(x, b.maxX));
+          const cz = Math.max(b.minZ, Math.min(z, b.maxZ));
+          if ((x - cx) ** 2 + (z - cz) ** 2 < r * r) return true;
+        }
+      }
+      return false;
+    }
+
+    // =========================================================================
+    // 10. CONTROLS, UI LISTENERS & ACCESSIBILITY
+    // =========================================================================
+    function toggleJournal() {
+      if (state.phase === "TITLE" || state.phase === "ENDING") return;
+      const jm = document.getElementById("journal-modal");
+      const opening = jm.classList.contains("hidden");
+      if (opening) {
+        renderJournal();
+        jm.classList.remove("hidden");
+        state.modalOpen = true;
+        if (document.pointerLockElement) document.exitPointerLock();
+      } else {
+        jm.classList.add("hidden");
+        state.modalOpen = false;
+      }
+    }
+
+    function toggleSettings() {
+      const sm = document.getElementById("settings-modal");
+      const opening = sm.classList.contains("hidden");
+      if (opening) {
+        sm.classList.remove("hidden");
+        state.modalOpen = true;
+        if (document.pointerLockElement) document.exitPointerLock();
+      } else {
+        sm.classList.add("hidden");
+        state.modalOpen = false;
+      }
+    }
+
+    window.addEventListener("keydown", (e) => {
+      keys[e.code] = true;
+      if (e.code === "KeyE") {
+        if (!document.getElementById("inspect-modal").classList.contains("hidden")) {
+          document.getElementById("btn-close-inspect").click();
+        } else {
+          interact();
+        }
+      } else if (e.code === "KeyF") {
+        if (state.phase === "BUILDING" || state.phase === "ESCAPE" || state.phase === "EXTERIOR") {
+          state.flashlightOn = !state.flashlightOn;
+          sfx.click();
+        }
+      } else if (e.code === "Tab") {
+        e.preventDefault();
+        toggleJournal();
+      } else if (e.code === "Escape") {
+        if (state.phase !== "TITLE" && state.phase !== "ENDING") toggleSettings();
+      }
+    });
+    window.addEventListener("keyup", (e) => { keys[e.code] = false; });
+
+    // Pointer lock & drag-look fallback
+    let dragging = false, lx = 0, ly = 0;
+    canvas.addEventListener("mousedown", (e) => {
+      if (state.phase === "TITLE" || state.phase === "ENDING" || state.modalOpen) return;
+      sfx.init();
+      if (document.pointerLockElement !== canvas) {
+        try { canvas.requestPointerLock(); } catch (_) {}
+        dragging = true; lx = e.clientX; ly = e.clientY;
+      } else {
+        interact();
+      }
+    });
+    window.addEventListener("mouseup", () => { dragging = false; });
+    window.addEventListener("mousemove", (e) => {
+      if (state.phase === "TITLE" || state.phase === "ENDING" || state.modalOpen) return;
+      const s = settings.sensitivity;
+      if (document.pointerLockElement === canvas) {
+        state.yaw -= e.movementX * 0.0022 * s;
+        state.pitch = Math.max(-0.7, Math.min(0.7, state.pitch - e.movementY * 0.0019 * s));
+      } else if (dragging) {
+        state.yaw -= (e.clientX - lx) * 0.004 * s;
+        state.pitch = Math.max(-0.7, Math.min(0.7, state.pitch - (e.clientY - ly) * 0.0032 * s));
+        lx = e.clientX; ly = e.clientY;
+      }
+    });
+
+    // Touch look
+    let tId = null, tx = 0, ty = 0;
+    canvas.addEventListener("touchstart", (e) => {
+      if (state.modalOpen || state.phase === "TITLE") return;
+      const t = e.changedTouches[0]; tId = t.identifier; tx = t.clientX; ty = t.clientY;
+    }, { passive: true });
+    canvas.addEventListener("touchmove", (e) => {
+      if (state.modalOpen || state.phase === "TITLE") return;
+      for (const t of e.changedTouches) {
+        if (t.identifier === tId) {
+          state.yaw -= (t.clientX - tx) * 0.005 * settings.sensitivity;
+          state.pitch = Math.max(-0.7, Math.min(0.7, state.pitch - (t.clientY - ty) * 0.004 * settings.sensitivity));
+          tx = t.clientX; ty = t.clientY;
+        }
+      }
+    }, { passive: true });
+
+    // Buttons
+    document.getElementById("btn-new-game").addEventListener("click", startStory);
+    document.getElementById("btn-replay").addEventListener("click", startStory);
+    document.getElementById("btn-restart-game").addEventListener("click", startStory);
+    document.getElementById("btn-title-settings").addEventListener("click", toggleSettings);
+    document.getElementById("btn-settings-hud").addEventListener("click", toggleSettings);
+    document.getElementById("btn-resume-settings").addEventListener("click", toggleSettings);
+    document.getElementById("btn-journal").addEventListener("click", toggleJournal);
+    document.getElementById("btn-close-journal").addEventListener("click", toggleJournal);
+    document.getElementById("btn-flash-hud").addEventListener("click", () => { state.flashlightOn = !state.flashlightOn; sfx.click(); });
+    document.getElementById("btn-touch-hud").addEventListener("click", () => {
+      const ui = document.getElementById("touch-ui");
+      ui.style.display = ui.style.display === "flex" ? "none" : "flex";
+    });
+
+    // Settings inputs
+    document.getElementById("set-vol").addEventListener("input", (e) => sfx.setVolume(parseFloat(e.target.value)));
+    document.getElementById("set-sens").addEventListener("input", (e) => { settings.sensitivity = parseFloat(e.target.value); });
+    document.getElementById("set-subs").addEventListener("change", (e) => { settings.subtitles = e.target.checked; });
+    document.getElementById("set-flash").addEventListener("change", (e) => { settings.reducedFlashing = e.target.checked; });
+    document.getElementById("set-shake").addEventListener("change", (e) => { settings.cameraShake = e.target.checked; });
+
+    function bindHold(id, k) {
+      const el = document.getElementById(id);
+      const on = (e) => { e.preventDefault(); touchState[k] = true; };
+      const off = (e) => { e.preventDefault(); touchState[k] = false; };
+      el.addEventListener("pointerdown", on); el.addEventListener("pointerup", off);
+      el.addEventListener("pointerleave", off); el.addEventListener("pointercancel", off);
+    }
+    bindHold("t-up", "up"); bindHold("t-down", "down"); bindHold("t-left", "left"); bindHold("t-right", "right");
+    document.getElementById("t-interact").addEventListener("click", interact);
+    document.getElementById("t-flash").addEventListener("click", () => { state.flashlightOn = !state.flashlightOn; sfx.click(); });
+    document.getElementById("t-journal").addEventListener("click", toggleJournal);
+
+    // =========================================================================
+    // 11. MAIN 60 FPS RENDER & ANIMATION LOOP
+    // =========================================================================
+    function handleResize() {
+      const w = canvas.parentElement.clientWidth || window.innerWidth;
+      const h = canvas.parentElement.clientHeight || window.innerHeight;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h, false);
+    }
+    window.addEventListener("resize", handleResize);
+
+    let lastNow = performance.now();
+    let clackTimer = 0.6;
+    let rafId = null;
+
+    function tick(now) {
+      rafId = requestAnimationFrame(tick);
+      const dt = Math.min(0.05, (now - lastNow) / 1000);
+      lastNow = now;
+      state.elapsed += dt;
+
+      // Dialogue queue timer (pauses while inspecting an object per Section 4.3)
+      if (!state.modalOpen && state.dialogueTimer > 0) {
+        state.dialogueTimer -= dt;
+        if (state.dialogueTimer <= 0) advanceDialogue();
+      }
+
+      // Spin train fans & animate passing trackside poles
+      if (envTrain.visible) {
+        trainFans.forEach((f) => { f.rotation.y += dt * 7.5; });
+        if (state.trainMoving) {
+          passingPoles.forEach((p) => {
+            p.position.z += dt * 26;
+            if (p.position.z > 32) p.position.z = -50;
+          });
+          clackTimer -= dt;
+          if (clackTimer <= 0 && state.phase === "TRAIN_1") {
+            sfx.trainClack();
+            clackTimer = 0.72;
+          }
+        }
+        if (trainFluorescent && !settings.reducedFlashing) {
+          trainFluorescent.intensity = state.phase === "TRAIN_2"
+            ? (Math.sin(state.elapsed * 19) > 0.7 ? 0.6 : 1.15)
+            : 1.8;
+        }
+      }
+
+      // Exterior railway signal pulse
+      if (envExterior.visible && exteriorSignalLight) {
+        exteriorSignalLight.intensity = 2.2 + Math.sin(state.elapsed * 3.0) * 0.45;
+      }
+
+      // Building interior lamp flicker + staircase shadow withdrawal
+      if (envBuilding.visible) {
+        if (corridorLamp && !settings.reducedFlashing) {
+          corridorLamp.intensity = Math.sin(state.elapsed * 17) > 0.85 ? 0.35 : 1.15;
+        }
+        if (flags.knockTriggered && !flags.shadowWithdrew && state.pz < -11.5) {
+          shadowEntity.position.x -= dt * 1.4;
+          if (shadowEntity.position.x < -1.8) {
+            shadowEntity.visible = false;
+            flags.shadowWithdrew = true;
+          }
+        }
+        // Trigger Scene 6 knocks when player approaches middle corridor
+        if (state.phase === "BUILDING" && !flags.knockTriggered && state.pz < -6.5) {
+          triggerStaircaseKnocksScene6();
+        }
+        // Scene 10 Corridor Loop if player follows Watchman's voice toward stairs!
+        if (state.phase === "ESCAPE" && !flags.corridorLooped && state.pz < -14.5) {
+          flags.corridorLooped = true;
+          sfx.watchmanVoice(0);
+          state.px = -5.5; state.py = FLOOR_H + 1.62; state.pz = -9.8; state.yaw = -Math.PI / 2;
+          queueDialogue([{ speaker: "SANA", text: "Aarav! Tum wapas records room mein aa gaye! South entrance ki taraf aao, humari torch dekho!" }]);
+        }
+        // Gentle hint system after 60s without progress in Records Room (Section 7.3)
+        if (state.phase === "BUILDING" && flags.knockTriggered && !flags.clockSolved && !state.modalOpen) {
+          state.idleHintTimer += dt;
+          if (state.idleHintTimer > 60 && state.hintLevel === 0) {
+            state.hintLevel = 1;
+            queueDialogue([{ speaker: "KABIR", text: "Register mein time likha tha. Ek baar phir check karte hain? (Tab for Journal)" }]);
+          } else if (state.idleHintTimer > 95 && state.hintLevel === 1) {
+            state.hintLevel = 2;
+            queueDialogue([{ speaker: "SANA", text: "Ticket aur register dono ka time same incident se related lag raha hai — 11:30." }]);
+          }
+        }
+      }
+
+      // Camera & Movement
+      if (state.phase === "TITLE") {
+        envTrain.visible = true; envExterior.visible = false; envBuilding.visible = false;
+        camera.position.set(Math.sin(state.elapsed * 0.4) * 0.15, 1.45, 2.2);
+        camera.rotation.set(0, -0.35 + Math.sin(state.elapsed * 0.25) * 0.15, 0, "YXZ");
+        flashlight.intensity = 0;
+        renderer.render(scene, camera);
+        return;
+      }
+
+      if (!state.modalOpen && (state.phase === "EXTERIOR" || state.phase === "BUILDING" || state.phase === "ESCAPE")) {
+        if (keys["ArrowLeft"]) state.yaw += 1.9 * dt;
+        if (keys["ArrowRight"]) state.yaw -= 1.9 * dt;
+
+        let f = 0, r = 0;
+        if (keys["KeyW"] || keys["ArrowUp"] || touchState.up) f += 1;
+        if (keys["KeyS"] || keys["ArrowDown"] || touchState.down) f -= 1;
+        if (keys["KeyD"] || touchState.right) r += 1;
+        if (keys["KeyA"] || touchState.left) r -= 1;
+
+        if (f !== 0 || r !== 0) {
+          const len = Math.hypot(f, r); f /= len; r /= len;
+          const sprint = keys["ShiftLeft"] || keys["ShiftRight"];
+          const spd = sprint ? 4.2 : 2.75;
+          const sY = Math.sin(state.yaw), cY = Math.cos(state.yaw);
+          const dx = (-sY * f + cY * r) * spd * dt;
+          const dz = (-cY * f - sY * r) * spd * dt;
+          if (!collides(state.px + dx, state.pz, 0.42)) state.px += dx;
+          if (!collides(state.px, state.pz + dz, 0.42)) state.pz += dz;
+          if (state.phase === "BUILDING" || state.phase === "ESCAPE") {
+            const targetBaseY = getBuildingFloorY(state.px, state.pz, state.py - 1.62);
+            state.py += (targetBaseY + 1.62 - state.py) * Math.min(1, dt * 12);
+          }
+          state.bobPhase += dt * (sprint ? 11.5 : 7.5);
+          state.stepTimer -= dt;
+          if (state.stepTimer <= 0) {
+            sfx.footstep(state.phase === "EXTERIOR");
+            state.stepTimer = sprint ? 0.34 : 0.52;
+          }
+        }
+      }
+
+      // Shake & head-bob
+      let sx = 0, sy = 0;
+      if (state.shakeTimer > 0) {
+        state.shakeTimer = Math.max(0, state.shakeTimer - dt);
+        if (settings.cameraShake) {
+          sx = (Math.random() - 0.5) * 0.08;
+          sy = (Math.random() - 0.5) * 0.08;
+        }
+      }
+      const bobY = settings.cameraShake ? Math.sin(state.bobPhase) * 0.045 : 0;
+      camera.position.set(state.px + sx, state.py + bobY + sy, state.pz);
+      camera.rotation.set(state.pitch, state.yaw, 0, "YXZ");
+      flashlight.intensity = state.flashlightOn ? 3.1 : 0;
+
+      // Context Interaction Prompt
+      const near = !state.modalOpen ? findNearestInteractable() : null;
+      const pill = document.getElementById("prompt-pill");
+      const ret = document.getElementById("reticle");
+      if (near) {
+        pill.textContent = near.label;
+        pill.style.display = "block";
+        ret.classList.add("hot");
+      } else {
+        pill.style.display = "none";
+        ret.classList.remove("hot");
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener("load", () => {
+      handleResize();
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(tick);
+    });
+  })();
+  </script>
+</body>
+</html>
