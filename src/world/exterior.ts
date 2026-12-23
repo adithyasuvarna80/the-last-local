@@ -453,6 +453,10 @@ export class ExteriorEnv implements Env {
       this.passing.position.x += dt * 22;
       if (this.passing.position.x > 90) { this.passingActive = false; this.passing.visible = false; }
     }
+    // subtle rain-ripple shimmer on clearing puddles
+    if (this.rainOn) {
+      for (const rp of this.ripples) rp.m.scale.x = 1 + Math.sin(t * 2.6 + rp.t) * 0.018;
+    }
   }
 
   setUpperWindowLight(on: boolean): void {

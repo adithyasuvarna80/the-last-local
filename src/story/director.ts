@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { Game, linear, easeOut, type Hot } from '../game';
 import {
-  flags, progress, resetFlags, restoreFlags, saveCheckpoint, clearCheckpoint, readSave, recordEnding,
+  flags, progress, settings, resetFlags, restoreFlags, saveCheckpoint, clearCheckpoint, readSave, recordEnding,
   type ClueId, type OptionalId, type EndingId, type Checkpoint,
 } from '../core/state';
 import { createStrangers, type Character, type CharName } from '../world/characters';
@@ -440,6 +440,7 @@ export class Director {
       hot('sealed', '[E] Try the sealed door', POS.sealedDoor, () => { g.audio.knock(0.1); g.ui.toast('Locked. A latch inside is waiting for evidence — search the records room.'); }, () => !flags.sealedUnlocked, [], 3.0, 0.9),
       hot('clock', '[E] Inspect the stopped clock & brass bell', POS.clock, () => this.useClock(), () => flags.sealedUnlocked && !flags.clockSolved, [b.clockMesh], 4.2, 0.7),
       hot('bell', '[E] Take the brass bell', POS.bell, () => this.takeBell(), () => flags.clockSolved && !flags.hasBell && g.phase === 'BUILDING' && g.controlEnabled && this.bellResolve !== null, [], 3.0, 0.8),
+      hot('door_locked', '[E] Try the jammed entrance door', POS.doorInside, () => { g.audio.knock(0.18); g.audio.latch(); g.ui.toast('Jammed shut from the outside. It will not budge.'); }, () => g.phase === 'BUILDING' && this.slammed, [], 2.8, 0.9),
       hot('exit', '[E] Reach the entrance door', POS.doorInside, () => this.fire(() => this.scene11()), () => g.phase === 'ESCAPE', [], 4.2, 1.1),
     ];
     g.setHots(list);
@@ -602,22 +603,27 @@ export class Director {
     this.setObj('SCENE 10 — THE WATCHMAN CALLS', 'Reach the entrance together. Follow your friends’ calls and flashlight — not the voice from the walls. (Shift: jog)');
     this.registerBuildingHots();
     this.calls = { friends: 3, watchman: 6, ping: 2, strong: flags.SANA_TRUST };
-    this.triggers = [{ id: 'loop', done: flags.corridorLooped, test: () => g.phase === 'ESCAPE' && !flags.corridorLooped && g.player.feet.y < 1 && g.player.feet.z < -14.6 && Math.abs(g.player.feet.x) < 3.2, fn: () => this.fire(() => this.loopBack()) }];
+    this.triggers = [{ id: 'loop', done: false, test: () => g.phase === 'ESCAPE' && g.player.feet.y < 1 && g.player.feet.z < -14.6 && Math.abs(g.player.feet.x) < 3.2, fn: () => this.fire(() => this.loopBack()) }];
     void this.dialogue.play(flags.SANA_TRUST ? [...S.SCENE10, ...S.SCENE10_SANA_TRUST] : S.SCENE10);
     await w(g.until(() => g.phase !== 'ESCAPE'));
   }
 
   private async loopBack(): Promise<void> {
     const g = this.g, w = this.guard();
+    const repeat = flags.corridorLooped;
     flags.corridorLooped = true;
-    g.audio.watchmanVoice(0, 1); g.fearPulse(0.85, 3); g.shake = 0.4;
+    g.audio.watchmanVoice(0, repeat ? 1.2 : 1); g.fearPulse(0.85, 3); g.shake = 0.4;
+    if (repeat) g.glitch = 0.35;
     await w(g.ui.fade(true, 500));
+    g.glitch = 0;
     g.setPlayer(-6.3, Y3 - 3.8, -16.6, Math.PI / 2, 0);
     g.audio.staticBurst(0.8);
     await w(g.ui.fade(false, 700));
     this.calls.strong = true; this.calls.friends = 2.5; this.calls.ping = 1.2;
     g.bld.beacon.intensity = 110;
     await w(this.dialogue.play(S.LOOPED));
+    const loopTrig = this.triggers.find((t) => t.id === 'loop');
+    if (loopTrig && g.phase === 'ESCAPE') loopTrig.done = false;
   }
 
   // ---- Scene 11
@@ -925,6 +931,7 @@ export class Director {
           g.bld.setWatchman(s.x, s.y, s.z, true, eye.x, eye.z);
           wm.visible = true; wm.life = 2.6;
           g.audio.setHeartbeat(escaping ? 100 : 82); g.fearTarget = Math.max(g.baseFear, escaping ? 0.75 : 0.55);
+          if (!settings.reducedFlashing && g.flashOn) g.flashlight.intensity = 18;
           g.audio.creak(g.audio.panFor(s.x - g.player.feet.x, s.z - g.player.feet.z));
         } else wm.cool = 1.5;
       }

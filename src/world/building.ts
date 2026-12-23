@@ -460,6 +460,10 @@ export class BuildingEnv implements Env {
         if (d.mesh.position.y < 0) d.mesh.visible = false;
       }
     }
+    // moonlight shafts breathing subtly
+    for (let i = 0; i < this.shafts.length; i++) {
+      (this.shafts[i].material as THREE.MeshBasicMaterial).opacity = 0.055 + Math.sin(t * 0.65 + i * 1.4) * 0.015;
+    }
   }
 
   onSlam: () => void = () => {};
