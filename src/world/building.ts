@@ -9,7 +9,7 @@ import type { Physics } from '../core/physics';
 import { G } from '../core/physics';
 import type { Materials } from '../core/textures';
 import { withRepeat } from '../core/textures';
-import { mkBox, wall, glowSprite, textPlane, rng, type Env } from './util';
+import { mkBox, wall, glowSprite, lightCone, textPlane, rng, type Env } from './util';
 import { createWatchman } from './characters';
 import { drawPhoto } from '../core/ui';
 
@@ -244,9 +244,9 @@ export class BuildingEnv implements Env {
     hang(0, Y3 + 3.2, 0.5, 0xaec4b8, 18, 0.5);  // F3 hall
     hang(7.2, Y3 + 3.0, -7.9, 0x88b4c4, 22, 0.6);   // sealed room
 
-    // moonlight shafts through the high south windows (cheap volumetrics)
+    // moonlight shafts through the high south windows (3D volumetric cones)
     for (const x of [-1.8, 1.8]) {
-      const s = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 9), new THREE.MeshBasicMaterial({ color: 0x4a6a96, transparent: true, opacity: 0.07, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+      const s = lightCone(0.55, 1.45, 9.2, 0x4a6a96, 0.06);
       s.position.set(x, 5.4, 3.0); s.rotation.set(-0.45, 0, 0); g.add(s); this.shafts.push(s);
     }
     // the railway visible through the south windows

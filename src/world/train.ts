@@ -30,6 +30,8 @@ export class TrainEnv implements Env {
   private ruinGlow: THREE.Sprite;
   private ruinLight: THREE.PointLight;
   private lights: THREE.PointLight[] = [];
+  private sweepLight: THREE.PointLight;
+  private sweepZ = -18;
   private tubes: THREE.Mesh[] = [];
   private tubeMat: THREE.MeshBasicMaterial;
   private t = 0;
@@ -136,6 +138,9 @@ export class TrainEnv implements Env {
     g.add(this.scenery);
     const outsideGround = new THREE.Mesh(new THREE.PlaneGeometry(120, 160), withRepeat(mats.mud, 30, 40));
     outsideGround.rotation.x = -Math.PI / 2; outsideGround.position.y = -1.0; outsideGround.receiveShadow = true; this.scenery.add(outsideGround);
+    this.sweepLight = new THREE.PointLight(0xff9838, 0, 11, 1.7);
+    this.sweepLight.position.set(2.8, 2.1, this.sweepZ);
+    g.add(this.sweepLight);
     const r = rng(5);
     for (let i = 0; i < 7; i++) {
       const p = new THREE.Group();
@@ -193,6 +198,13 @@ export class TrainEnv implements Env {
       if (this.flashTimer <= 0 && this.flashRuin.position.z > 40) { this.flashRuin.position.z = -90; this.flashTimer = 16; }
       this.flashRuin.position.z += sp * (this.ruinFlashBoost > 0 ? 1.8 : 1.1);
       if (this.ruinFlashBoost > 0) this.ruinFlashBoost = Math.max(0, this.ruinFlashBoost - dt);
+      // warm sodium light sweeping past the windows
+      this.sweepZ += sp;
+      if (this.sweepZ > 18) this.sweepZ = -18;
+      this.sweepLight.position.z = this.sweepZ;
+      this.sweepLight.intensity = Math.max(0, 1 - Math.abs(this.sweepZ) / 7) * 18;
+    } else {
+      this.sweepLight.intensity = 0;
     }
     // light behaviour
     let k = 1;

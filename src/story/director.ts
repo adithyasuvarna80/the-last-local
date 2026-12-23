@@ -27,6 +27,7 @@ export class Director {
   private clackT = 0.5;
   private calls = { friends: 5, watchman: 9, ping: 3, strong: false };
   private wm = { visible: false, life: 0, cool: 5 };
+  private wmGlitch = false;
   private slammed = false;
   private whispered = false;
   private photoSeen = false;
@@ -86,7 +87,7 @@ export class Director {
     this.g.controlEnabled = false; this.g.sprintAllowed = false;
     this.g.shake = 0; this.g.showAarav(false);
     this.bellResolve = null;
-    this.wm = { visible: false, life: 0, cool: 5 }; this.gazeOn = false;
+    this.wm = { visible: false, life: 0, cool: 5 }; this.wmGlitch = false; this.gazeOn = false;
     for (const c of Object.values(this.g.cast)) { c.root.userData.fixedLook = false; c.root.userData.fixedPos = false; c.frozen = false; c.fear = 0; c.setOpacity(1); }
     this.strangers?.forEach((s) => (s.root.visible = false));
   }
@@ -914,8 +915,11 @@ export class Director {
       const dist = to.length();
       const facing = dir.dot(to.normalize());
       m.visible = Math.random() > 0.04;
+      if (facing > 0.94 && !settings.reducedFlashing) { g.glitch = 0.08; this.wmGlitch = true; }
+      else if (this.wmGlitch) { g.glitch = 0; this.wmGlitch = false; }
       if (wm.life <= 0 || dist < 5.5 || facing < 0.25) {
         wm.visible = false; m.visible = false; wm.cool = (escaping ? 5 : 9) + Math.random() * 6;
+        if (this.wmGlitch) { g.glitch = 0; this.wmGlitch = false; }
         g.audio.setHeartbeat(0); g.fearTarget = Math.max(g.baseFear, 0);
       }
     } else {

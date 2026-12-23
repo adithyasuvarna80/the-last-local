@@ -2,6 +2,7 @@
 // Outfits are locked to the design doc's character bible (§3) so every scene stays consistent.
 // To use authored models instead, see assets.ts (GLB override hook).
 import * as THREE from 'three';
+import { glowSprite } from './util';
 
 export type CharName = 'AARAV' | 'ROHAN' | 'SANA' | 'KABIR' | 'MEERA';
 export type HairStyle = 'short' | 'long' | 'tied' | 'cap';
@@ -378,6 +379,10 @@ export function createWatchman(): THREE.Group {
     const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 1.0, 3, 6), mat);
     leg.position.set(s * 0.08, 0.55, 0); g.add(leg);
   }
+  // faint cold-mist rim behind the silhouette so it reads against pitch-black walls
+  const rim = glowSprite(0x2d4054, 2.3, 0.22);
+  rim.position.set(0, 1.55, -0.18);
+  g.add(rim);
   g.visible = false;
   return g;
 }

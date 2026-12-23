@@ -128,6 +128,29 @@ export function glowSprite(color: number, size: number, opacity = 0.8): THREE.Sp
   return s;
 }
 
+let beamTex: THREE.CanvasTexture | null = null;
+/** Soft vertical-fade volumetric light cone (additive, no depth write). */
+export function lightCone(topR: number, botR: number, h: number, color: number, opacity = 0.06): THREE.Mesh {
+  if (!beamTex) {
+    const c = document.createElement('canvas');
+    c.width = 64; c.height = 128;
+    const ctx = c.getContext('2d')!;
+    const g = ctx.createLinearGradient(0, 0, 0, 128);
+    g.addColorStop(0, 'rgba(255,255,255,0)');
+    g.addColorStop(0.18, 'rgba(255,255,255,0.9)');
+    g.addColorStop(0.75, 'rgba(255,255,255,0.35)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 128);
+    beamTex = new THREE.CanvasTexture(c);
+    beamTex.colorSpace = THREE.SRGBColorSpace;
+  }
+  const mat = new THREE.MeshBasicMaterial({
+    map: beamTex, color, transparent: true, opacity,
+    blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+  });
+  return new THREE.Mesh(new THREE.CylinderGeometry(topR, botR, h, 20, 1, true), mat);
+}
+
 /** Canvas-text plane (signage, notes) */
 export function textPlane(w: number, h: number, draw: (ctx: CanvasRenderingContext2D, W: number, H: number) => void, emissive = 0): THREE.Mesh {
   const c = document.createElement('canvas');
