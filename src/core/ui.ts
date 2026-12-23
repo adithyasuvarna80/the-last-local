@@ -48,10 +48,10 @@ export class UI {
   private photoFlipped = false;
   private currentInspect: InspectOptions | null = null;
 
-  onRestart: () => void = () => {};
-  onToTitle: () => void = () => {};
-  onJournalToggle: () => void = () => {};
-  onFlashlightToggle: () => void = () => {};
+  onRestart: () => void = () => { };
+  onToTitle: () => void = () => { };
+  onJournalToggle: () => void = () => { };
+  onFlashlightToggle: () => void = () => { };
 
   constructor() {
     $('btn-journal').addEventListener('click', () => this.toggleJournal());
@@ -100,8 +100,8 @@ export class UI {
     quality.addEventListener('change', () => { settings.quality = quality.value as any; saveSettings(); this.onQuality(); });
   }
 
-  onVolume: (v: number) => void = () => {};
-  onQuality: () => void = () => {};
+  onVolume: (v: number) => void = () => { };
+  onQuality: () => void = () => { };
 
   private applySubtitleSize(): void {
     $('subtitle-box').style.setProperty('--sub-scale', String(settings.subtitleSize));

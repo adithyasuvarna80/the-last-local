@@ -79,10 +79,12 @@ export class PostFX {
   private bloom: UnrealBloomPass;
   private grade: ShaderPass;
 
+  private rt: THREE.WebGLRenderTarget;
+
   constructor(private renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
     const size = renderer.getSize(new THREE.Vector2());
-    const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 });
-    this.composer = new EffectComposer(renderer, rt);
+    this.rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 0 });
+    this.composer = new EffectComposer(renderer, this.rt);
     this.composer.addPass(new RenderPass(scene, camera));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.32, 0.7, 0.82);
     this.composer.addPass(this.bloom);
@@ -95,7 +97,8 @@ export class PostFX {
 
   setQuality(q: Quality): void {
     this.bloom.enabled = q !== 'low';
-    this.bloom.strength = q === 'high' ? 0.4 : 0.3;
+    this.bloom.strength = q === 'high' ? 0.36 : 0.26;
+    this.rt.samples = q === 'high' ? 2 : 0;
   }
 
   resize(w: number, h: number, pixelRatio: number): void {

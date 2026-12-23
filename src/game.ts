@@ -142,14 +142,15 @@ export class Game {
   applyQuality(): void {
     const q = settings.quality;
     const dpr = window.devicePixelRatio || 1;
-    this.renderer.setPixelRatio(q === 'low' ? 1 : q === 'medium' ? Math.min(dpr, 1.5) : Math.min(dpr, 2));
+    this.renderer.setPixelRatio(q === 'low' ? 1 : q === 'medium' ? Math.min(dpr, 1.25) : Math.min(dpr, 1.5));
+    this.renderer.shadowMap.enabled = q !== 'low';
     this.fx?.setQuality(q);
-    this.flashlight.castShadow = q !== 'low';
+    this.flashlight.castShadow = q === 'high';
     this.flashlight.shadow.mapSize.set(q === 'high' ? 1024 : 512, q === 'high' ? 1024 : 512);
     this.flashlight.shadow.bias = -0.0006; this.flashlight.shadow.normalBias = 0.03; this.flashlight.shadow.camera.near = 0.2; this.flashlight.shadow.camera.far = 30;
     if (this.ext) {
       this.ext.moon.castShadow = q !== 'low';
-      const s = q === 'high' ? 2048 : 1024; this.ext.moon.shadow.mapSize.set(s, s);
+      const s = q === 'high' ? 1024 : 512; this.ext.moon.shadow.mapSize.set(s, s);
       this.ext.moon.shadow.map?.dispose(); (this.ext.moon.shadow as any).map = null;
     }
     this.flashlight.shadow.map?.dispose(); (this.flashlight.shadow as any).map = null;
@@ -306,7 +307,7 @@ export class Game {
     const look = this.input.consumeLook();
     if (this.controlEnabled && !paused && this.camMode === 'player') {
       this.player.yaw += look.dyaw + this.input.turnKeys * 1.9 * dt;
-      this.player.pitch = THREE.MathUtils.clamp(this.player.pitch + look.dpitch, -1.25, 1.25);
+      this.player.pitch = THREE.MathUtils.clamp(this.player.pitch + look.dpitch, -1.42, 1.42);
       const mv = this.input.move;
       let dx = 0, dz = 0, speed = 0;
       if (mv.f !== 0 || mv.r !== 0) {

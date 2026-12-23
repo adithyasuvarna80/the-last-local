@@ -38,6 +38,7 @@ export class Director {
   private kabirSweep = false;
   private titleTimer = 0;
   private titleRevealed = false;
+  private lastObj = '';
 
   constructor(private g: Game) {
     this.dialogue = new Dialogue(g);
@@ -92,7 +93,12 @@ export class Director {
     this.strangers?.forEach((s) => (s.root.visible = false));
   }
 
-  private setObj(tag: string, text: string): void { this.g.ui.setObjective(tag, text); }
+  private setObj(tag: string, text: string): void {
+    const key = `${tag}|${text}`;
+    if (key === this.lastObj) return;
+    this.lastObj = key;
+    this.g.ui.setObjective(tag, text);
+  }
 
   private facePoint(p: THREE.Vector3): void {
     const e = this.g.eye();
@@ -165,7 +171,8 @@ export class Director {
 
   // ------------------------------------------------------------------ Scenes 1–3 (train)
   private seat(side: 'L' | 'R', z: number): { x: number; y: number; z: number; ry: number; pose: 'sit' } {
-    return { x: side === 'L' ? -1.12 : 1.12, y: 0.1, z, ry: side === 'L' ? Math.PI / 2 : -Math.PI / 2, pose: 'sit' };
+    const front = z > -1.0;
+    return { x: side === 'L' ? -1.02 : 1.02, y: 0.08, z: front ? -0.35 : -1.85, ry: front ? Math.PI : 0, pose: 'sit' };
   }
 
   private async sceneTrain(w: ReturnType<Director['guard']>): Promise<void> {
@@ -202,7 +209,7 @@ export class Director {
     for (const n of ['ROHAN', 'SANA', 'KABIR', 'MEERA'] as CharName[]) g.cast[n].fear = 0.15;
     await w(g.wait(1.6));
     g.train.flicker = 'dim';
-    this.setObj('SCENE 2 — THE UNEXPECTED STOP', 'The train has stopped. Look out of the right-hand window.');
+    this.setObj('SCENE 2 — THE UNEXPECTED STOP', 'The train has stopped. Walk down the aisle and press [E] at the right-hand window.');
     await w(this.dialogue.play(S.SCENE2_PA));
     // the player can inspect the window (auto-advances if they don't)
     let looked = false;
@@ -344,9 +351,15 @@ export class Director {
     await w(g.wait(0.9));
     void g.cast.MEERA.walkTo([[0.5, 5.0], [0.9, 1.6]], 1.3);
     void this.dialogue.play(S.SCENE5);
-    await w(g.wait(5));
-    for (const n of ['ROHAN', 'SANA', 'KABIR', 'MEERA'] as CharName[]) g.cast[n].root.userData.fixedPos = false;
+    await w(g.wait(3.2));
+    for (const n of ['SANA', 'KABIR', 'MEERA'] as CharName[]) g.cast[n].root.userData.fixedPos = false;
     g.followOn = true;
+    // Rohan leads ahead to the foot of the west staircase and shines his torch up the steps
+    void g.cast.ROHAN.walkTo([[-1.8, -5.2]], 1.7).then(() => {
+      g.cast.ROHAN.root.userData.fixedLook = true;
+      g.cast.ROHAN.lookAt = v3(-1.9, 3.2, -11.5);
+      g.cast.ROHAN.setFlashlight(true, 65);
+    });
   }
 
   private async resumeBuilding(w: ReturnType<Director['guard']>, at: Checkpoint): Promise<void> {
@@ -363,6 +376,8 @@ export class Director {
       g.setPlayer(0, 0, -3.5, 0, 0);
       g.placeCast({ ROHAN: { x: -1.2, z: -1.5, light: 40 }, SANA: { x: 1.2, z: -1.0, light: 40 }, KABIR: { x: -0.6, z: 0.2, light: 40 }, MEERA: { x: 0.8, z: 0.4 } });
       g.followOn = true; g.quirks.meeraVanish = true;
+      if (flags.sealedUnlocked && !flags.clockSolved) this.stageSealedGuides();
+      else if (flags.knockTriggered) this.stageRecordsGuides();
     } else {
       g.setPlayer(1.5, Y3, 2.5, Math.PI, 0);
     }
@@ -420,6 +435,30 @@ export class Director {
     await w(this.dialogue.play([{ s: 'THE WATCHMAN', t: `(a distant whisper)  “${nm}…”`, d: 3.2, fx: 'watchmanC' }]));
     g.fearTarget = 0.2; g.baseFear = 0.2;
     g.quirks.meeraVanish = true;
+    this.stageRecordsGuides();
+  }
+
+  /** Position Sana and Kabir on the 2nd floor to light the Records Room doorway & clues. */
+  private stageRecordsGuides(): void {
+    const g = this.g;
+    if (flags.sealedUnlocked || flags.clockSolved) return;
+    const R = g.cast.ROHAN, S_ = g.cast.SANA, K = g.cast.KABIR;
+    R.root.userData.fixedPos = true; R.root.userData.fixedLook = true;
+    R.setPosition(0.2, Y2, -16.2, -0.8); R.lookAt = v3(-3.5, Y2 + 1.3, -17.8); R.setFlashlight(true, 55);
+    S_.root.userData.fixedPos = true; S_.root.userData.fixedLook = true;
+    S_.setPosition(-2.8, Y2, -17.8, -Math.PI / 2); S_.lookAt = v3(-7.5, Y2 + 1.0, -17.5); S_.setFlashlight(true, 60);
+    K.root.userData.fixedPos = true; K.root.userData.fixedLook = true;
+    K.setPosition(-5.4, Y2, -16.6, -Math.PI * 0.75); K.lookAt = v3(-8.5, Y2 + 0.9, -18.0); K.setFlashlight(true, 60);
+  }
+
+  /** Position Rohan and Sana on the 3rd floor to light the open Sealed Room. */
+  private stageSealedGuides(): void {
+    const g = this.g;
+    const R = g.cast.ROHAN, S_ = g.cast.SANA;
+    R.root.userData.fixedPos = true; R.root.userData.fixedLook = true;
+    R.setPosition(2.4, Y3, -4.7, Math.PI / 2); R.lookAt = v3(7.0, Y3 + 1.4, -5.2); R.setFlashlight(true, 70);
+    S_.root.userData.fixedPos = true; S_.root.userData.fixedLook = true;
+    S_.setPosition(1.8, Y3, -6.5, 0.25); S_.lookAt = v3(3.5, Y3 + 1.3, -4.7); S_.setFlashlight(true, 60);
   }
 
   // ---- hots (interactables) -------------------------------------------------
@@ -428,19 +467,19 @@ export class Director {
     const hot = (id: string, label: string | (() => string), pos: THREE.Vector3, use: () => void, enabled?: () => boolean, hl: THREE.Mesh[] = [], radius = 2.5, maxAngle = 0.6): Hot =>
       ({ id, label, pos, radius, maxAngle, enabled, highlight: hl, use: () => this.fire(async () => use()) });
     const list: Hot[] = [
-      hot('news', '[E] Read the damp newspaper clipping', POS.newspaper, () => this.examineOptional('news', 'Damp newspaper clipping', 'A torn local column: a young woman vanished near the Dahisar–Mira Road railway tracks fifteen years ago. The photograph is too water-stained to read.'), () => !flags.OPTIONALS.has('news'), [b.newsMesh], 2.4, 0.9),
-      hot('chair', '[E] Move the broken chair', POS.chair, () => { flags.chairMoved = true; b.moveChair(); g.audio.creak(); g.audio.rustle(); }, () => !flags.chairMoved, [], 2.4, 0.8),
-      hot('drawer', '[E] Pull the half-stuck drawer', POS.drawer, () => this.useDrawer(), () => flags.chairMoved && !flags.drawerOpened, [b.drawerMesh], 2.2, 0.8),
+      hot('news', '[E] Read the damp newspaper clipping', POS.newspaper, () => this.examineOptional('news', 'Damp newspaper clipping', 'A torn local column: a young woman vanished near the Dahisar–Mira Road railway tracks fifteen years ago. The photograph is too water-stained to read.'), () => !flags.OPTIONALS.has('news'), [b.newsMesh], 2.8, 1.0),
+      hot('chair', '[E] Move the broken chair', POS.chair, () => { flags.chairMoved = true; b.moveChair(); g.audio.creak(); g.audio.rustle(); g.ui.toast('Chair moved — you can reach the cabinet drawer now.'); }, () => !flags.chairMoved, [], 2.9, 1.0),
+      hot('drawer', '[E] Pull the half-stuck drawer', POS.drawer, () => this.useDrawer(), () => flags.chairMoved && !flags.drawerOpened, [b.drawerMesh], 2.8, 1.0),
       hot('ticket', '[E] Inspect the old train ticket', POS.ticket, () => this.examineClue('ticket', 'Old Western Line train ticket',
-        'Stamped Dahisar → Mira Road, fifteen years ago. In the margin someone has scribbled the delay: “~11:00 PM”.'), () => flags.drawerOpened && !flags.CLUES.has('ticket'), [b.ticketMesh], 2.2, 0.9),
-      hot('photo', () => (flags.clothLifted ? '[E] Examine the old photograph' : '[E] Lift the dusty cloth'), POS.table, () => this.usePhoto(), () => !flags.CLUES.has('photo_back') || !this.photoSeen, [b.photoMesh, b.clothMesh], 2.6, 0.9),
+        'Stamped Dahisar → Mira Road, fifteen years ago. In the margin someone has scribbled the delay: “~11:00 PM”.'), () => flags.drawerOpened && !flags.CLUES.has('ticket'), [b.ticketMesh], 2.8, 1.0),
+      hot('photo', () => (flags.clothLifted ? '[E] Examine the old photograph' : '[E] Lift the dusty cloth'), POS.table, () => this.usePhoto(), () => !flags.CLUES.has('photo_back') || !this.photoSeen, [b.photoMesh, b.clothMesh], 3.0, 1.0),
       hot('register', "[E] Read the watchman's register", POS.register, () => this.examineClue('register', "Watchman's register",
-        'A damp ink entry, dated fifteen years ago: “Power failed at 11:00 PM. Five entered the old quarters. Second bell rang thirty minutes later.”'), () => !flags.CLUES.has('register'), [b.registerMesh], 2.6, 0.9),
-      hot('cassette', '[E] Play the old audio cassette', POS.cassette, () => { g.audio.bell(0.3); this.examineOptional('cassette', 'Old audio cassette', 'You press play: a few seconds of five friends laughing softly in an empty room… followed by a single brass bell.'); }, () => !flags.OPTIONALS.has('cassette'), [b.cassetteMesh], 2.4, 0.9),
-      hot('note', "[E] Read Meera's handwritten note", POS.note, () => this.examineOptional('note', "Meera's handwritten note", '“If you can hear me, do not let him count you.”'), () => !flags.OPTIONALS.has('note') && flags.sealedUnlocked, [b.noteMesh], 2.4, 0.9),
-      hot('sealed', '[E] Try the sealed door', POS.sealedDoor, () => { g.audio.knock(0.1); g.ui.toast('Locked. A latch inside is waiting for evidence — search the records room.'); }, () => !flags.sealedUnlocked, [], 3.0, 0.9),
-      hot('clock', '[E] Inspect the stopped clock & brass bell', POS.clock, () => this.useClock(), () => flags.sealedUnlocked && !flags.clockSolved, [b.clockMesh], 4.2, 0.7),
-      hot('bell', '[E] Take the brass bell', POS.bell, () => this.takeBell(), () => flags.clockSolved && !flags.hasBell && g.phase === 'BUILDING' && g.controlEnabled && this.bellResolve !== null, [], 3.0, 0.8),
+        'A damp ink entry, dated fifteen years ago: “Power failed at 11:00 PM. Five entered the old quarters. Second bell rang thirty minutes later.”'), () => !flags.CLUES.has('register'), [b.registerMesh], 3.0, 1.0),
+      hot('cassette', '[E] Play the old audio cassette', POS.cassette, () => { g.audio.bell(0.3); this.examineOptional('cassette', 'Old audio cassette', 'You press play: a few seconds of five friends laughing softly in an empty room… followed by a single brass bell.'); }, () => !flags.OPTIONALS.has('cassette'), [b.cassetteMesh], 2.8, 1.0),
+      hot('note', "[E] Read Meera's handwritten note", POS.note, () => this.examineOptional('note', "Meera's handwritten note", '“If you can hear me, do not let him count you.”'), () => !flags.OPTIONALS.has('note') && flags.sealedUnlocked, [b.noteMesh], 2.8, 1.0),
+      hot('sealed', '[E] Try the sealed door', POS.sealedDoor, () => { g.audio.knock(0.1); g.ui.toast('Locked. A latch inside is waiting for evidence — search the records room.'); }, () => !flags.sealedUnlocked, [], 3.2, 1.0),
+      hot('clock', '[E] Inspect the stopped clock & brass bell', POS.clock, () => this.useClock(), () => flags.sealedUnlocked && !flags.clockSolved, [b.clockMesh], 4.4, 0.9),
+      hot('bell', '[E] Take the brass bell', POS.bell, () => this.takeBell(), () => flags.clockSolved && !flags.hasBell && g.phase === 'BUILDING' && g.controlEnabled && this.bellResolve !== null, [], 3.4, 1.0),
       hot('door_locked', '[E] Try the jammed entrance door', POS.doorInside, () => { g.audio.knock(0.18); g.audio.latch(); g.ui.toast('Jammed shut from the outside. It will not budge.'); }, () => g.phase === 'BUILDING' && this.slammed, [], 2.8, 0.9),
       hot('exit', '[E] Reach the entrance door', POS.doorInside, () => this.fire(() => this.scene11()), () => g.phase === 'ESCAPE', [], 4.2, 1.1),
     ];
@@ -515,8 +554,9 @@ export class Director {
       await w(this.dialogue.play(S.SCENE8));
       flags.sealedUnlocked = true;
       g.audio.latch(); g.bld.unlockSealed(); g.audio.creak(0.5);
-      g.ui.toast('A latch releases somewhere above…');
-      this.setObj('SCENE 8 — THE SEALED ROOM', 'The sealed room on the 3rd floor is open. Set the stopped clock using the evidence.');
+      g.ui.toast('A latch releases on the 3rd floor…');
+      this.stageSealedGuides();
+      this.setObj('SCENE 8 — THE SEALED ROOM', 'Leave the Records Room and climb the east staircase to the 3rd floor.');
       progress.idleSeconds = 0; this.hint.clock = 0;
       saveCheckpoint('building');
     });
@@ -860,9 +900,10 @@ export class Director {
       const K = g.cast.KABIR;
       K.lookAt = v3(K.root.position.x + Math.sin(g.elapsed * 0.9) * 2.4, 0.3, K.root.position.z - 1.2 + Math.cos(g.elapsed * 0.7));
     }
-    // story triggers
+    // story triggers & live step-by-step objective guidance
     if (g.phase === 'BUILDING' || g.phase === 'ESCAPE') {
       for (const t of this.triggers) if (!t.done && t.test()) { t.done = true; t.fn(); }
+      this.updateDynamicObjective();
       if (g.phase === 'ESCAPE') this.escapeTick(dt);
     }
     if (g.phase === 'BUILDING' && flags.knockTriggered) this.watchmanTick(dt, false);
@@ -938,6 +979,45 @@ export class Director {
           if (!settings.reducedFlashing && g.flashOn) g.flashlight.intensity = 18;
           g.audio.creak(g.audio.panFor(s.x - g.player.feet.x, s.z - g.player.feet.z));
         } else wm.cool = 1.5;
+      }
+    }
+  }
+
+  private updateDynamicObjective(): void {
+    const g = this.g;
+    if (!g.controlEnabled) return;
+    const f = g.player.feet;
+    if (g.phase === 'ESCAPE') {
+      if (f.y >= 6.0) this.setObj('SCENE 10 — ESCAPE', 'Run down the east staircase to the 2nd floor! Follow your friends’ calls.');
+      else if (f.y >= 2.2) this.setObj('SCENE 10 — ESCAPE', 'Run down the west staircase to the ground floor!');
+      else this.setObj('SCENE 10 — ESCAPE', 'Follow your friends’ flashlights south to the main entrance! (Shift: jog)');
+      return;
+    }
+    if (!flags.knockTriggered) {
+      this.setObj('SCENE 5 — INSIDE THE BUILDING', 'Follow Rohan’s flashlight to the west staircase at the far left end of the hall.');
+      return;
+    }
+    if (!flags.sealedUnlocked) {
+      if (f.y < 2.2) {
+        this.setObj('SCENE 7 — THE RECORDS ROOM', 'Climb the west staircase (left side) up to the 2nd floor.');
+      } else if (f.x > -3.5) {
+        this.setObj('SCENE 7 — THE RECORDS ROOM', 'Follow Sana’s flashlight into the Records Room on the west wall.');
+      } else if (flags.chairMoved && !flags.drawerOpened) {
+        this.setObj('SCENE 7 — THE RECORDS ROOM', 'Pull open the cabinet drawer behind the moved chair.');
+      } else if (flags.drawerOpened && !flags.CLUES.has('ticket')) {
+        this.setObj('SCENE 7 — THE RECORDS ROOM', 'Inspect the old train ticket inside the open drawer.');
+      } else {
+        this.setObj('SCENE 7 — THE RECORDS ROOM', `Search the desk, dusty table, and cabinet (${flags.CLUES.size}/3 clues found).`);
+      }
+      return;
+    }
+    if (!flags.clockSolved) {
+      if (f.y < 6.0) {
+        this.setObj('SCENE 8 — THE SEALED ROOM', 'Go back out to the 2nd-floor landing and climb the east staircase to the 3rd floor.');
+      } else if (f.x < 3.5) {
+        this.setObj('SCENE 8 — THE SEALED ROOM', 'Follow Rohan’s flashlight into the open Sealed Room on the east wall.');
+      } else {
+        this.setObj('SCENE 8 — THE SEALED ROOM', 'Inspect the wall clock and set it to 11:30 using your clues (Tab: Journal).');
       }
     }
   }
