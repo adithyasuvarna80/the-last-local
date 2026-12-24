@@ -78,10 +78,13 @@ export class PostFX {
   composer: EffectComposer;
   private bloom: UnrealBloomPass;
   private grade: ShaderPass;
+  private quality: Quality = 'high';
+  private trainScene = false;
+  trainBloomEnabled = true;
 
   constructor(private renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
     const size = renderer.getSize(new THREE.Vector2());
-    const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 });
+    const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 0 });
     this.composer = new EffectComposer(renderer, rt);
     this.composer.addPass(new RenderPass(scene, camera));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.32, 0.7, 0.82);
@@ -94,8 +97,25 @@ export class PostFX {
   get u() { return this.grade.uniforms as typeof GradeShader.uniforms; }
 
   setQuality(q: Quality): void {
-    this.bloom.enabled = q !== 'low';
-    this.bloom.strength = q === 'high' ? 0.4 : 0.3;
+    this.quality = q;
+    this.updateBloom();
+  }
+
+  setTrainScene(active: boolean): void {
+    this.trainScene = active;
+    this.updateBloom();
+  }
+
+  setTrainBloom(enabled: boolean): void {
+    this.trainBloomEnabled = enabled;
+    this.updateBloom();
+  }
+
+  private updateBloom(): void {
+    this.bloom.enabled = this.quality !== 'low' && (!this.trainScene || this.trainBloomEnabled);
+    this.bloom.strength = this.trainScene ? 0.08 : this.quality === 'high' ? 0.4 : 0.3;
+    this.bloom.threshold = this.trainScene ? 1.3 : 0.82;
+    this.bloom.radius = this.trainScene ? 0 : 0.7;
   }
 
   resize(w: number, h: number, pixelRatio: number): void {

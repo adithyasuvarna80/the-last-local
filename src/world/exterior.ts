@@ -1,6 +1,7 @@
 // Muddy trackside clearing: detailed twin railway line with overhead wires, a stalled local,
 // mangrove thicket, thorny weeds, fog layers, rain, and the towering ruin with its arched entrance.
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { Physics } from '../core/physics';
 import { G } from '../core/physics';
 import type { Materials } from '../core/textures';
@@ -124,6 +125,7 @@ export class ExteriorEnv implements Env {
   private sparkTimer = 0;
   private stalled: THREE.Group;
   private passing: THREE.Group;
+  private proceduralTrack = new THREE.Group();
   private passingActive = false;
   private moonSprite: THREE.Sprite;
   private gust: THREE.Points;
@@ -177,7 +179,7 @@ export class ExteriorEnv implements Env {
     railGeo.translate(0, 0, -railLen / 2); railGeo.rotateY(Math.PI / 2);
     const railMat = new THREE.MeshStandardMaterial({ color: 0x8a8f94, roughness: 0.35, metalness: 0.9 });
     for (const tz of [TRACK1_Z, TRACK2_Z]) for (const s of [-1, 1]) {
-      const rail = new THREE.Mesh(railGeo, railMat); rail.position.set(0, 0.34, tz + s * GAUGE / 2); rail.castShadow = true; g.add(rail);
+      const rail = new THREE.Mesh(railGeo, railMat); rail.position.set(0, 0.34, tz + s * GAUGE / 2); rail.castShadow = true; this.proceduralTrack.add(rail);
     }
     const sleeperGeo = new THREE.BoxGeometry(0.26, 0.2, 2.6);
     const sleepers = new THREE.InstancedMesh(sleeperGeo, mats.sleeper, 2 * 140);
@@ -185,7 +187,7 @@ export class ExteriorEnv implements Env {
     for (const tz of [TRACK1_Z, TRACK2_Z]) for (let i = 0; i < 140; i++) {
       mtx.makeTranslation(-45 + i * 0.65, 0.3, tz); sleepers.setMatrixAt(si++, mtx);
     }
-    sleepers.castShadow = true; sleepers.receiveShadow = true; g.add(sleepers);
+    sleepers.castShadow = true; sleepers.receiveShadow = true; this.proceduralTrack.add(sleepers); g.add(this.proceduralTrack);
     // overhead masts, gantry beams and wires
     const mastMat = new THREE.MeshStandardMaterial({ color: 0x3a3f44, roughness: 0.6, metalness: 0.7 });
     const wirePts: number[] = [];
@@ -386,6 +388,39 @@ export class ExteriorEnv implements Env {
     phys.addBoxMinMax(-30, -2, -30, 30, 0, 30, F);       // ground
 
     this.archInteract = { id: 'enter_building', label: '[E] Examine the arched entrance', pos: new THREE.Vector3(0, 1.4, ARCH_Z + 0.5), radius: 5.5, maxAngle: 0.9 };
+  }
+
+  /** Swap exterior placeholders for the compact Blender GLBs; keep placeholders if loading fails. */
+  async loadModels(): Promise<void> {
+    const loader = new GLTFLoader();
+    const base = document.baseURI;
+    const [train, track] = await Promise.allSettled([
+      loader.loadAsync(new URL('models/mumbai_local_exterior.glb', base).href),
+      loader.loadAsync(new URL('models/rail_track_10m.glb', base).href),
+    ]);
+    if (train.status === 'fulfilled') {
+      const oldStalled = this.stalled, oldPassing = this.passing;
+      this.stalled = train.value.scene;
+      this.stalled.position.copy(oldStalled.position);
+      this.stalled.position.y = 0.5;
+      this.stalled.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = true; });
+      this.passing = train.value.scene.clone(true);
+      this.passing.scale.x = 26 / 22;
+      this.passing.position.copy(oldPassing.position);
+      this.passing.position.y = 0.5;
+      this.passing.visible = oldPassing.visible;
+      this.group.remove(oldStalled, oldPassing);
+      this.group.add(this.stalled, this.passing);
+    } else console.warn('Could not load exterior train model', train.reason);
+    if (track.status === 'fulfilled') {
+      this.proceduralTrack.visible = false;
+      const model = track.value.scene;
+      for (const z of [TRACK1_Z, TRACK2_Z]) for (let i = -4; i <= 4; i++) {
+        const section = model.clone(true);
+        section.position.set(i * 10, -0.1, z);
+        this.group.add(section);
+      }
+    } else console.warn('Could not load railway track model', track.reason);
   }
 
   /** scene 5: the heavy door swings inward without being pushed */

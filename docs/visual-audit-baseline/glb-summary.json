@@ -1,0 +1,18 @@
+[
+  {
+    "name": "mumbai_local_exterior.glb",
+    "version": 2,
+    "animations": 0,
+    "images": 0,
+    "meshes": 14,
+    "materials": 14
+  },
+  {
+    "name": "rail_track_10m.glb",
+    "version": 2,
+    "animations": 0,
+    "images": 0,
+    "meshes": 3,
+    "materials": 3
+  }
+]
