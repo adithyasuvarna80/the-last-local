@@ -6,7 +6,7 @@ import type { Physics } from '../core/physics';
 import { G } from '../core/physics';
 import type { Materials } from '../core/textures';
 import { withRepeat } from '../core/textures';
-import { mkBox, mergeInto, geoAt, rng, glowSprite, type Env, type Interactable } from './util';
+import { mkBox, mergeInto, geoAt, rng, glowSprite, lightCone, type Env, type Interactable } from './util';
 
 export const ARCH_Z = -10;           // front face of the ruin
 export const TRACK1_Z = 11.6;        // stalled train
@@ -235,6 +235,9 @@ export class ExteriorEnv implements Env {
     const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 10), this.signalMat); lamp.position.set(7.5, 6.0, 8.0); g.add(lamp);
     const lampGlow = glowSprite(0xff9838, 3.2, 0.9); lampGlow.position.copy(lamp.position); g.add(lampGlow);
     this.signalLight = new THREE.PointLight(0xff8e2b, 160, 34, 1.7); this.signalLight.position.set(7.4, 5.8, 8.2); this.signalLight.castShadow = false; g.add(this.signalLight);
+    const signalCone = lightCone(0.22, 2.7, 5.8, 0xff9838, 0.055);
+    signalCone.position.set(7.5, 3.1, 8.0);
+    g.add(signalCone);
 
     // broken boundary fence between clearing and tracks
     const postGeo = new THREE.BoxGeometry(0.1, 1.5, 0.1);
@@ -487,6 +490,10 @@ export class ExteriorEnv implements Env {
     if (this.passingActive) {
       this.passing.position.x += dt * 22;
       if (this.passing.position.x > 90) { this.passingActive = false; this.passing.visible = false; }
+    }
+    // subtle rain-ripple shimmer on clearing puddles
+    if (this.rainOn) {
+      for (const rp of this.ripples) rp.m.scale.x = 1 + Math.sin(t * 2.6 + rp.t) * 0.018;
     }
   }
 

@@ -1,5 +1,8 @@
-// Mumbai local compartment: metal benches, barred windows, fans, fluorescent tubes, PA speaker,
-// straps that sway, and a scrolling night landscape outside the windows.
+// Authentic Mumbai Local (Western Line EMU) compartment:
+// curved cream ceiling, caged fans, twin fluorescent tubes, green LED destination board,
+// overhead grab rails with dense D-ring straps, brushed stainless-steel vestibule partitions
+// with ladder-bar grilles, transverse blue-molded benches, slatted luggage racks, barred windows
+// with upper louvers, doorway center pole with hazard stripes, and scrolling night scenery.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { Physics } from '../core/physics';
@@ -15,7 +18,6 @@ export class TrainEnv implements Env {
   group = new THREE.Group();
   moving = true;
   flicker: FlickerMode = 'steady';
-  /** seat positions (feet-level, bench top y≈0.45) */
   seats = {
     L: [-3.25, -2.05, 2.05, 3.25].map(z => new THREE.Vector3(-1.15, 0, z)),
     R: [-3.25, -2.05, 2.05, 3.25].map(z => new THREE.Vector3(1.15, 0, z)),
@@ -31,6 +33,8 @@ export class TrainEnv implements Env {
   private ruinGlow: THREE.Sprite;
   private ruinLight: THREE.PointLight;
   private lights: THREE.PointLight[] = [];
+  private sweepLight: THREE.PointLight;
+  private sweepZ = -18;
   private tubes: THREE.Mesh[] = [];
   private tubeMat: THREE.MeshBasicMaterial;
   private proceduralInterior = new THREE.Group();
@@ -98,7 +102,6 @@ export class TrainEnv implements Env {
         glass.rotation.y = x > 0 ? -Math.PI / 2 : Math.PI / 2; glass.position.set(x * 0.985, 1.55, (w.a0 + w.a1) / 2);
         g.add(glass);
       }
-    }
 
     // Facing bench pairs on each side, with a clear centre aisle.
     for (const side of [-1, 1]) {
@@ -146,7 +149,6 @@ export class TrainEnv implements Env {
         const blade = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.012, 0.11), metal);
         const a = (i * Math.PI * 2) / 3; blade.rotation.y = -a; blade.position.set(Math.cos(a) * 0.3, -0.02, Math.sin(a) * 0.3); fan.add(blade);
       }
-      g.add(fan); this.fans.push(fan);
     }
     this.tubeMat = new THREE.MeshBasicMaterial({ color: 0xe5f5f2 });
     for (const z of [-2.2, 2.2]) {
@@ -160,18 +162,16 @@ export class TrainEnv implements Env {
       }
     }
 
-    // PA speaker + route board
-    const spk = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.2, 0.16), new THREE.MeshStandardMaterial({ color: 0x2a2d31, roughness: 0.7 }));
-    spk.position.set(0, 2.4, -4.55); g.add(spk);
-    const board = textPlane(1.7, 0.32, (ctx, W, H) => {
-      ctx.fillStyle = '#1a2a38'; ctx.fillRect(0, 0, W, H);
-      ctx.fillStyle = '#f2e8c8'; ctx.font = `bold ${H * 0.4}px Arial`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText('DAHISAR  →  MIRA ROAD', W / 2, H * 0.36);
-      ctx.font = `${H * 0.22}px Arial`; ctx.fillStyle = '#aac'; ctx.fillText('WESTERN LINE · LAST LOCAL 23:00', W / 2, H * 0.76);
-    }, 0.35);
-    board.position.set(0, 2.1, -4.59); g.add(board);
-    const ladies = textPlane(0.6, 0.2, (ctx, W, H) => { ctx.fillStyle = '#7a2230'; ctx.fillRect(0, 0, W, H); ctx.fillStyle = '#fff'; ctx.font = `bold ${H * 0.35}px Arial`; ctx.textAlign = 'center'; ctx.fillText('SECOND CLASS', W / 2, H * 0.62); });
-    ladies.position.set(0, 2.1, 4.59); ladies.rotation.y = Math.PI; g.add(ladies);
+    // ---- Green LED Dot-Matrix Destination Board + Signage + Alarm Box -------
+    mkBox(g, 0.92, 0.22, 0.1, darkSteel, 0, 2.48, -2.55, { cast: false });
+    mkBox(g, 0.03, 0.35, 0.03, darkSteel, -0.35, 2.72, -2.55, { cast: false });
+    mkBox(g, 0.03, 0.35, 0.03, darkSteel, 0.35, 2.72, -2.55, { cast: false });
+    const ledBoard = textPlane(0.84, 0.16, (ctx, W, H) => {
+      ctx.fillStyle = '#08120c'; ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = '#48ff78'; ctx.font = `bold ${H * 0.56}px monospace`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('MIRA ROAD  23:00', W / 2, H * 0.52);
+    }, 0.85);
+    ledBoard.position.set(0, 2.48, -2.495); g.add(ledBoard);
 
     // Keep the short code-built compartment only as a fallback. Its lights stay
     // outside this group so they can illuminate the full Blender carriage.
@@ -184,6 +184,10 @@ export class TrainEnv implements Env {
     g.add(this.scenery);
     const outsideGround = new THREE.Mesh(new THREE.PlaneGeometry(120, 160), withRepeat(mats.mud, 30, 40));
     outsideGround.rotation.x = -Math.PI / 2; outsideGround.position.y = -1.0; outsideGround.receiveShadow = true; this.scenery.add(outsideGround);
+    this.sweepLight = new THREE.PointLight(0xff9838, 0, 11, 1.7);
+    this.sweepLight.position.set(2.8, 2.1, this.sweepZ);
+    g.add(this.sweepLight);
+
     const r = rng(5);
     for (let i = 0; i < 7; i++) {
       const p = new THREE.Group();
@@ -200,10 +204,9 @@ export class TrainEnv implements Env {
       m.position.set((i % 2 ? 1 : -1) * (11 + r() * 9), -1, -50 + i * 8 + r() * 4);
       this.scenery.add(m); this.mangroves.push(m);
     }
-    // a silhouette that flashes past the window during the title / first scene
     this.flashRuin = new THREE.Mesh(new THREE.BoxGeometry(6, 18, 12), new THREE.MeshBasicMaterial({ color: 0x06090c }));
     this.flashRuin.position.set(16, 8, -90); this.scenery.add(this.flashRuin);
-    // the real ruin, seen from the stopped train
+
     this.ruin = buildRuinShell(mats);
     this.ruin.position.set(26, -1, 2); this.ruin.rotation.y = -Math.PI / 2; this.ruin.visible = false; g.add(this.ruin);
     this.ruinGlow = glowSprite(0xe6a85a, 5, 0.0); this.ruinGlow.position.set(14.5, 14.2, -1.2); g.add(this.ruinGlow);
@@ -291,7 +294,6 @@ export class TrainEnv implements Env {
     this.ruinGlow.material.opacity = litWindow ? 0.9 : 0;
     this.ruinLight.intensity = litWindow ? 140 : 0;
   }
-  /** Trigger the dark ruin silhouette to flash past the train windows during Scene 1. */
   triggerRuinFlash(): void {
     this.flashRuin.position.z = -38;
     this.ruinFlashBoost = 1.6;
@@ -301,7 +303,7 @@ export class TrainEnv implements Env {
 
   update(dt: number, t: number): void {
     this.t = t;
-    for (const f of this.fans) f.rotation.y += dt * (this.flicker === 'off' ? 1 : 7);
+    for (const f of this.fans) f.rotation.y += dt * (this.flicker === 'off' ? 1 : 9);
     this.straps.forEach((s, i) => {
       const sway = this.moving ? Math.sin(t * 2.2 + i) * 0.1 + Math.sin(t * 5.1 + i * 2) * 0.03 : Math.sin(t * 1.1 + i) * 0.015;
       s.rotation.z = sway; s.rotation.x = this.moving ? Math.sin(t * 1.7 + i * 1.3) * 0.06 : 0;
@@ -314,8 +316,13 @@ export class TrainEnv implements Env {
       if (this.flashTimer <= 0 && this.flashRuin.position.z > 40) { this.flashRuin.position.z = -90; this.flashTimer = 16; }
       this.flashRuin.position.z += sp * (this.ruinFlashBoost > 0 ? 1.8 : 1.1);
       if (this.ruinFlashBoost > 0) this.ruinFlashBoost = Math.max(0, this.ruinFlashBoost - dt);
+      this.sweepZ += sp;
+      if (this.sweepZ > 18) this.sweepZ = -18;
+      this.sweepLight.position.z = this.sweepZ;
+      this.sweepLight.intensity = Math.max(0, 1 - Math.abs(this.sweepZ) / 7) * 18;
+    } else {
+      this.sweepLight.intensity = 0;
     }
-    // light behaviour
     let k = 1;
     switch (this.flicker) {
       case 'steady': k = 1; break;

@@ -8,6 +8,7 @@ export class Input {
   private dyaw = 0;
   private dpitch = 0;
   private dragging = false;
+  private ignoreNextMove = false;
   private lx = 0;
   private ly = 0;
   private touchId: number | null = null;
@@ -45,21 +46,33 @@ export class Input {
       this.onFirstGesture();
       if (!this.canLook()) return;
       if (document.pointerLockElement !== canvas) {
-        try { void canvas.requestPointerLock(); } catch { /* unsupported */ }
+        try {
+          const p = (canvas as any).requestPointerLock?.({ unadjustedMovement: true });
+          if (p && typeof p.catch === 'function') p.catch(() => { try { void canvas.requestPointerLock(); } catch { /* unsupported */ } });
+        } catch {
+          try { void canvas.requestPointerLock(); } catch { /* unsupported */ }
+        }
         this.dragging = true; this.lx = e.clientX; this.ly = e.clientY;
       } else {
         this.onInteract();
       }
+    });
+    document.addEventListener('pointerlockchange', () => {
+      this.dragging = false;
+      if (document.pointerLockElement === canvas) this.ignoreNextMove = true;
     });
     window.addEventListener('mouseup', () => { this.dragging = false; });
     window.addEventListener('mousemove', (e) => {
       if (!this.canLook()) return;
       const s = settings.sensitivity;
       if (document.pointerLockElement === canvas) {
+        if (this.ignoreNextMove) { this.ignoreNextMove = false; return; }
+        // discard OS cursor-warp spikes on pointer lock transitions
+        if (Math.abs(e.movementX) > 250 || Math.abs(e.movementY) > 250) return;
         this.dyaw -= e.movementX * 0.0022 * s;
-        this.dpitch -= e.movementY * 0.0019 * s;
+        this.dpitch -= e.movementY * 0.0022 * s;
       } else if (this.dragging) {
-        this.dyaw -= (e.clientX - this.lx) * 0.004 * s;
+        this.dyaw -= (e.clientX - this.lx) * 0.0032 * s;
         this.dpitch -= (e.clientY - this.ly) * 0.0032 * s;
         this.lx = e.clientX; this.ly = e.clientY;
       }

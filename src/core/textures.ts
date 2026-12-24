@@ -425,3 +425,39 @@ export function worldScaleBoxUVs(geo: THREE.BoxGeometry, w: number, h: number, d
   }
   uv.needsUpdate = true;
 }
+
+/** Lightweight procedural night-sky environment map so metals, rails and wet puddles catch reflections. */
+export function buildNightEnvMap(renderer: THREE.WebGLRenderer): THREE.Texture {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 128;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createLinearGradient(0, 0, 0, 128);
+  g.addColorStop(0, '#070c18');
+  g.addColorStop(0.45, '#132138');
+  g.addColorStop(0.55, '#1b1918');
+  g.addColorStop(1, '#050608');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 128);
+
+  const moon = ctx.createRadialGradient(64, 34, 0, 64, 34, 34);
+  moon.addColorStop(0, 'rgba(200, 222, 255, 0.85)');
+  moon.addColorStop(0.35, 'rgba(110, 145, 195, 0.3)');
+  moon.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = moon;
+  ctx.fillRect(0, 0, 256, 128);
+
+  const sodium = ctx.createRadialGradient(196, 68, 0, 196, 68, 30);
+  sodium.addColorStop(0, 'rgba(255, 160, 72, 0.5)');
+  sodium.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = sodium;
+  ctx.fillRect(0, 0, 256, 128);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.mapping = THREE.EquirectangularReflectionMapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const env = pmrem.fromEquirectangular(tex).texture;
+  tex.dispose();
+  pmrem.dispose();
+  return env;
+}

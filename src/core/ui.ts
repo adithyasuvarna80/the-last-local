@@ -48,10 +48,10 @@ export class UI {
   private photoFlipped = false;
   private currentInspect: InspectOptions | null = null;
 
-  onRestart: () => void = () => {};
-  onToTitle: () => void = () => {};
-  onJournalToggle: () => void = () => {};
-  onFlashlightToggle: () => void = () => {};
+  onRestart: () => void = () => { };
+  onToTitle: () => void = () => { };
+  onJournalToggle: () => void = () => { };
+  onFlashlightToggle: () => void = () => { };
 
   constructor() {
     $('btn-journal').addEventListener('click', () => this.toggleJournal());
@@ -66,13 +66,21 @@ export class UI {
     $('btn-flip-photo').addEventListener('click', () => this.flipPhoto());
     $('btn-close-inspect').addEventListener('click', () => this.closeInspect());
 
-    $('btn-hr-minus').addEventListener('click', () => { this.clockState.h = this.clockState.h === 1 ? 12 : this.clockState.h - 1; this.drawClock(); });
-    $('btn-hr-plus').addEventListener('click', () => { this.clockState.h = this.clockState.h === 12 ? 1 : this.clockState.h + 1; this.drawClock(); });
-    $('btn-min-minus').addEventListener('click', () => { this.clockState.m = (this.clockState.m + 45) % 60; this.drawClock(); });
-    $('btn-min-plus').addEventListener('click', () => { this.clockState.m = (this.clockState.m + 15) % 60; this.drawClock(); });
+    $('btn-hr-minus').addEventListener('click', () => this.stepClock(-1, 0));
+    $('btn-hr-plus').addEventListener('click', () => this.stepClock(1, 0));
+    $('btn-min-minus').addEventListener('click', () => this.stepClock(0, -15));
+    $('btn-min-plus').addEventListener('click', () => this.stepClock(0, 15));
     $('btn-clock-silent').addEventListener('click', () => this.finishClock({ ring: false }));
     $('btn-clock-ring').addEventListener('click', () => this.finishClock({ ring: true }));
     $('btn-clock-cancel').addEventListener('click', () => this.finishClock(null));
+    window.addEventListener('keydown', (e) => {
+      if (!this.isOpen('clock-modal')) return;
+      if (e.code === 'ArrowUp') { e.preventDefault(); this.stepClock(1, 0); }
+      else if (e.code === 'ArrowDown') { e.preventDefault(); this.stepClock(-1, 0); }
+      else if (e.code === 'ArrowRight') { e.preventDefault(); this.stepClock(0, 15); }
+      else if (e.code === 'ArrowLeft') { e.preventDefault(); this.stepClock(0, -15); }
+      else if (e.code === 'Enter') { e.preventDefault(); e.stopPropagation(); this.finishClock({ ring: false }); }
+    });
 
     // settings bindings
     const vol = $<HTMLInputElement>('set-vol'), sens = $<HTMLInputElement>('set-sens'), subs = $<HTMLInputElement>('set-subs');
@@ -92,8 +100,8 @@ export class UI {
     quality.addEventListener('change', () => { settings.quality = quality.value as any; saveSettings(); this.onQuality(); });
   }
 
-  onVolume: (v: number) => void = () => {};
-  onQuality: () => void = () => {};
+  onVolume: (v: number) => void = () => { };
+  onQuality: () => void = () => { };
 
   private applySubtitleSize(): void {
     $('subtitle-box').style.setProperty('--sub-scale', String(settings.subtitleSize));
@@ -259,6 +267,11 @@ export class UI {
     });
   }
   resetClock(): void { this.clockState = { h: 10, m: 0 }; }
+  private stepClock(dh: number, dm: number): void {
+    if (dh !== 0) this.clockState.h = ((this.clockState.h - 1 + dh + 12) % 12) + 1;
+    if (dm !== 0) this.clockState.m = (this.clockState.m + dm + 60) % 60;
+    this.drawClock();
+  }
   private finishClock(r: { ring: boolean } | null): void {
     this.closeModal('clock-modal');
     const cb = this.clockResolve; this.clockResolve = null; cb?.(r);

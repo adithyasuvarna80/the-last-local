@@ -6,7 +6,8 @@ import { Input } from './core/input';
 import { Physics, G, EYE_HEIGHT, type Group } from './core/physics';
 import { PostFX } from './core/postfx';
 import { flags, progress, settings, type Phase } from './core/state';
-import { buildMaterials, type Materials } from './core/textures';
+import { buildMaterials, buildNightEnvMap, type Materials } from './core/textures';
+import { lightCone } from './world/util';
 import { UI } from './core/ui';
 import { TrainEnv } from './world/train';
 import { ExteriorEnv } from './world/exterior';
@@ -43,6 +44,7 @@ export class Game {
   cast!: Record<CharName, Character>;
   flashlight: THREE.SpotLight;
   private flashTarget = new THREE.Object3D();
+  private flashCone: THREE.Mesh;
 
   phase: Phase = 'TITLE';
   env: EnvName = 'train';
@@ -97,7 +99,11 @@ export class Game {
     this.flashlight = new THREE.SpotLight(0xfff0d8, 0, 28, 0.42, 0.65, 1.5);
     this.flashlight.position.set(0.18, -0.16, -0.05);
     this.flashTarget.position.set(0, -0.05, -6);
-    this.camera.add(this.flashlight, this.flashTarget);
+    this.flashCone = lightCone(0.08, 1.35, 6.2, 0xfff0d8, 0.032);
+    this.flashCone.rotation.x = Math.PI / 2;
+    this.flashCone.position.set(0.18, -0.16, -3.15);
+    this.flashCone.visible = false;
+    this.camera.add(this.flashlight, this.flashTarget, this.flashCone);
     this.flashlight.target = this.flashTarget;
     window.addEventListener('resize', this.resizeObs);
   }
@@ -122,6 +128,8 @@ export class Game {
     this.scene.add(this.train.group, this.ext.group, this.bld.group);
     for (const c of Object.values(this.cast)) this.scene.add(c.root);
     this.fx = new PostFX(this.renderer, this.scene, this.camera);
+    this.scene.environment = buildNightEnvMap(this.renderer);
+    this.scene.environmentIntensity = 0.45;
     this.applyQuality();
     this.resize();
     this.enterEnv('train');
@@ -157,7 +165,7 @@ export class Game {
     this.flashlight.shadow.bias = -0.0006; this.flashlight.shadow.normalBias = 0.03; this.flashlight.shadow.camera.near = 0.2; this.flashlight.shadow.camera.far = 30;
     if (this.ext) {
       this.ext.moon.castShadow = q !== 'low';
-      const s = q === 'high' ? 2048 : 1024; this.ext.moon.shadow.mapSize.set(s, s);
+      const s = q === 'high' ? 1024 : 512; this.ext.moon.shadow.mapSize.set(s, s);
       this.ext.moon.shadow.map?.dispose(); (this.ext.moon.shadow as any).map = null;
     }
     this.flashlight.shadow.map?.dispose(); (this.flashlight.shadow as any).map = null;
@@ -316,7 +324,7 @@ export class Game {
     const look = this.input.consumeLook();
     if (this.controlEnabled && !paused && this.camMode === 'player') {
       this.player.yaw += look.dyaw + this.input.turnKeys * 1.9 * dt;
-      this.player.pitch = THREE.MathUtils.clamp(this.player.pitch + look.dpitch, -1.25, 1.25);
+      this.player.pitch = THREE.MathUtils.clamp(this.player.pitch + look.dpitch, -1.42, 1.42);
       const mv = this.input.move;
       let dx = 0, dz = 0, speed = 0;
       if (mv.f !== 0 || mv.r !== 0) {
@@ -398,6 +406,8 @@ export class Game {
     this.flashlight.castShadow = settings.quality !== 'low' && fl > 0;
     this.flashlight.intensity += (fl - this.flashlight.intensity) * Math.min(1, dt * 25);
     if (this.flashOn && !settings.reducedFlashing && this.fear > 0.5 && Math.random() < 0.02) this.flashlight.intensity *= 0.2;
+    this.flashCone.visible = this.flashlight.intensity > 2;
+    if (this.flashCone.visible) (this.flashCone.material as THREE.MeshBasicMaterial).opacity = (this.flashlight.intensity / 260) * 0.032;
 
     this.fx.render(dt, t);
   }
@@ -423,7 +433,11 @@ export class Game {
         if (tw.t >= tw.dur) { this.tween = null; tw.resolve(); }
       }
       let sx = 0, sy = 0;
-      if (this.shake > 0 && settings.cameraShake) { sx = (Math.random() - 0.5) * 0.06 * Math.min(1, this.shake * 2); sy = (Math.random() - 0.5) * 0.06 * Math.min(1, this.shake * 2); }
+      if (settings.cameraShake) {
+        sx = Math.sin(t * 1.1) * 0.008;
+        sy = Math.cos(t * 0.85) * 0.006;
+      }
+      if (this.shake > 0 && settings.cameraShake) { sx += (Math.random() - 0.5) * 0.06 * Math.min(1, this.shake * 2); sy += (Math.random() - 0.5) * 0.06 * Math.min(1, this.shake * 2); }
       cam.position.copy(this.cam.pos).add(new THREE.Vector3(sx, sy, 0));
       cam.lookAt(this.cam.look);
       if (Math.abs(cam.fov - this.cam.fov) > 0.01) { cam.fov = this.cam.fov; cam.updateProjectionMatrix(); }

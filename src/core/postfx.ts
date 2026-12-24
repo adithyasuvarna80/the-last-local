@@ -82,6 +82,8 @@ export class PostFX {
   private trainScene = false;
   trainBloomEnabled = true;
 
+  private rt: THREE.WebGLRenderTarget;
+
   constructor(private renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
     const size = renderer.getSize(new THREE.Vector2());
     const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 0 });
