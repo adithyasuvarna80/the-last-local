@@ -20,7 +20,7 @@ export type EnvName = 'train' | 'ext' | 'bld';
 export interface Placement { x: number; y?: number; z: number; ry?: number; pose?: 'stand' | 'sit'; light?: number; visible?: boolean }
 
 const FOG: Record<string, { color: number; density: number }> = {
-  train: { color: 0x0a1119, density: 0.028 },
+  train: { color: 0x030609, density: 0.045 },
   ext: { color: 0x121b27, density: 0.03 },
   dawn: { color: 0x9aa6b0, density: 0.018 },
   bld: { color: 0x090d11, density: 0.026 },
@@ -89,7 +89,8 @@ export class Game {
   constructor(public canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.15;
     this.input = new Input(canvas);
@@ -114,8 +115,10 @@ export class Game {
     this.mats = buildMaterials();
     progress('Building the train…', 0.45); await nextFrame();
     this.train = new TrainEnv(this.phys, this.mats);
+    await this.train.loadModel();
     progress('Building the railway and mangroves…', 0.6); await nextFrame();
     this.ext = new ExteriorEnv(this.phys, this.mats);
+    await this.ext.loadModels();
     progress('Building the abandoned building…', 0.78); await nextFrame();
     this.bld = new BuildingEnv(this.phys, this.mats);
     this.bld.onSlam = () => { this.audio.doorSlam(); this.shake = 0.5; };
@@ -130,6 +133,19 @@ export class Game {
     this.applyQuality();
     this.resize();
     this.enterEnv('train');
+    const modelStatus = document.getElementById('train-model-status');
+    if (modelStatus) modelStatus.textContent = `${this.train.modelStatus.model}; GLB visible: ${this.train.modelStatus.glbVisible}; fallback visible: ${this.train.modelStatus.fallbackVisible}; loading errors: ${this.train.modelLoadError ?? 'none'}`;
+    const bloomToggle = document.getElementById('set-train-bloom') as HTMLInputElement;
+    const ceilingToggle = document.getElementById('set-ceiling-lights') as HTMLInputElement;
+    bloomToggle.addEventListener('change', () => this.fx.setTrainBloom(bloomToggle.checked));
+    ceilingToggle.addEventListener('change', () => { this.train.ceilingLightsEnabled = ceilingToggle.checked; });
+    window.addEventListener('keydown', (event) => {
+      if (event.repeat || this.env !== 'train' || (event.code !== 'F8' && event.code !== 'F9')) return;
+      event.preventDefault();
+      const toggle = event.code === 'F8' ? bloomToggle : ceilingToggle;
+      toggle.checked = !toggle.checked;
+      toggle.dispatchEvent(new Event('change'));
+    });
     this.input.onInteract = () => this.interact();
     this.input.onFlashlight = () => this.toggleFlashlight();
     this.input.canLook = () => this.controlEnabled && !this.ui.modalOpen;
@@ -142,10 +158,9 @@ export class Game {
   applyQuality(): void {
     const q = settings.quality;
     const dpr = window.devicePixelRatio || 1;
-    this.renderer.setPixelRatio(q === 'low' ? 1 : q === 'medium' ? Math.min(dpr, 1.25) : Math.min(dpr, 1.5));
-    this.renderer.shadowMap.enabled = q !== 'low';
+    this.renderer.setPixelRatio(0.75 * (q === 'low' ? 1 : q === 'medium' ? Math.min(dpr, 1.5) : Math.min(dpr, 2)));
     this.fx?.setQuality(q);
-    this.flashlight.castShadow = q === 'high';
+    this.flashlight.castShadow = q !== 'low' && this.flashOn && this.camMode === 'player';
     this.flashlight.shadow.mapSize.set(q === 'high' ? 1024 : 512, q === 'high' ? 1024 : 512);
     this.flashlight.shadow.bias = -0.0006; this.flashlight.shadow.normalBias = 0.03; this.flashlight.shadow.camera.near = 0.2; this.flashlight.shadow.camera.far = 30;
     if (this.ext) {
@@ -166,6 +181,8 @@ export class Game {
 
   enterEnv(env: EnvName, mood: 'night' | 'dawn' = 'night'): void {
     this.env = env;
+    this.renderer.toneMappingExposure = env === 'train' ? 0.9 : 1.15;
+    this.fx.setTrainScene(env === 'train');
     this.train.group.visible = env === 'train';
     this.ext.group.visible = env === 'ext';
     this.bld.group.visible = env === 'bld';
@@ -318,17 +335,25 @@ export class Game {
         dx = ((-sY * mv.f + cY * mv.r) / len) * speed * dt;
         dz = ((-cY * mv.f - sY * mv.r) / len) * speed * dt;
       }
+      const beforeX = this.player.feet.x, beforeZ = this.player.feet.z;
       this.phys.movePlayer(this.player.feet, dx, dz, dt);
       this.player.speed = speed;
       if (speed > 0 && this.phys.grounded) {
         this.player.bob += dt * (speed > 3 ? 11 : 7.5);
+      }
+      const moving = speed > 0 && this.phys.grounded &&
+        Math.hypot(this.player.feet.x - beforeX, this.player.feet.z - beforeZ) > 0.001;
+      if (moving) {
         this.player.stepT -= dt;
         if (this.player.stepT <= 0) {
           this.audio.footstep(this.env === 'ext' ? 'mud' : this.env === 'train' ? 'metal' : this.player.feet.y > 2 ? 'wood' : 'concrete');
           this.player.stepT = speed > 3 ? 0.33 : 0.52;
         }
-      }
-    } else { this.player.speed = 0; this.phys.movePlayer(this.player.feet, 0, 0, dt); }
+      } else { this.audio.stopSteps(); this.player.stepT = 0; }
+    } else {
+      this.audio.stopSteps(); this.player.stepT = 0;
+      this.player.speed = 0; this.phys.movePlayer(this.player.feet, 0, 0, dt);
+    }
     this.phys.step(dt);
 
     // trail for followers
@@ -378,6 +403,7 @@ export class Game {
 
     // flashlight
     const fl = this.flashOn && this.camMode === 'player' ? 260 : 0;
+    this.flashlight.castShadow = settings.quality !== 'low' && fl > 0;
     this.flashlight.intensity += (fl - this.flashlight.intensity) * Math.min(1, dt * 25);
     if (this.flashOn && !settings.reducedFlashing && this.fear > 0.5 && Math.random() < 0.02) this.flashlight.intensity *= 0.2;
     this.flashCone.visible = this.flashlight.intensity > 2;

@@ -1,0 +1,138 @@
+{
+  "url": "http://127.0.0.1:5173",
+  "viewport": [
+    1280,
+    720
+  ],
+  "deviceScaleFactor": 1,
+  "quality": "medium (fresh settings default)",
+  "browser": "159.0.8154.113",
+  "headed": true,
+  "audio": "muted at browser launch",
+  "procedure": "Fresh reload for each view; wait for __game; click #btn-new-game; wait 1400 ms; hold listed keys; wait 700 ms; measure 6000 ms with renderer.info.autoReset=false and reset around each full PostFX.render call; restore counter behavior; take screenshot. No gameplay state writes. Camera sway and exterior motion remain active. Exact sampled transforms are in metrics.json; use those transforms in a dedicated visual-only fixture for exact before/after framing, separately from real-input playtesting.",
+  "poses": [
+    {
+      "name": "01-aisle",
+      "keys": [],
+      "camera": {
+        "position": [
+          1.7936951479669005e-7,
+          1.569969314885384,
+          3.40000051261714
+        ],
+        "quaternion": [
+          0,
+          0,
+          0.004218200434536466,
+          0.9999911033529719
+        ],
+        "fov": 68
+      },
+      "player": {
+        "feet": [
+          1.7936951479669005e-7,
+          -0.010030685114616106,
+          3.40000051261714
+        ],
+        "yaw": 0,
+        "pitch": 0
+      }
+    },
+    {
+      "name": "02-friends",
+      "keys": [
+        [
+          "w",
+          700
+        ]
+      ],
+      "camera": {
+        "position": [
+          0.00003399693947869764,
+          1.5400839473769872,
+          2.0975146293640137
+        ],
+        "quaternion": [
+          0,
+          0,
+          -0.0032516163882525813,
+          0.9999947134814582
+        ],
+        "fov": 68
+      },
+      "player": {
+        "feet": [
+          0.00003399693947869764,
+          -0.009940001871727916,
+          2.0975146293640137
+        ],
+        "yaw": 0,
+        "pitch": 0
+      }
+    },
+    {
+      "name": "03-window",
+      "keys": [
+        [
+          "ArrowRight",
+          820
+        ]
+      ],
+      "camera": {
+        "position": [
+          -3.1219229867929243e-8,
+          1.5700322223638068,
+          3.400000728738668
+        ],
+        "quaternion": [
+          0.0003133404832582583,
+          -0.28115727669154716,
+          -0.0010695104989135384,
+          0.9596610566905521
+        ],
+        "fov": 68
+      },
+      "player": {
+        "feet": [
+          -3.1219229867929243e-8,
+          -0.009967777636193248,
+          3.400000728738668
+        ],
+        "yaw": -0.5700000000000001,
+        "pitch": 0
+      }
+    },
+    {
+      "name": "04-side-window",
+      "keys": [
+        [
+          "ArrowRight",
+          1650
+        ]
+      ],
+      "camera": {
+        "position": [
+          -1.1325141713314224e-7,
+          1.5700984952782164,
+          3.4000012075955794
+        ],
+        "quaternion": [
+          0.0033490846090749094,
+          -0.7537940891134329,
+          -0.0029194564638840683,
+          0.6570956792004392
+        ],
+        "fov": 68
+      },
+      "player": {
+        "feet": [
+          -1.1325141713314224e-7,
+          -0.00990150472178361,
+          3.4000012075955794
+        ],
+        "yaw": -1.7076566666666702,
+        "pitch": 0
+      }
+    }
+  ]
+}

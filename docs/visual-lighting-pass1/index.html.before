@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#04060a" />
+  <title>The Last Local — The Building Between Stations</title>
+</head>
+<body>
+  <div id="app">
+    <canvas id="gl-canvas"></canvas>
+    <div id="fx-memory"></div>
+    <canvas id="memory-canvas"></canvas>
+    <div id="letterbox-top" class="letterbox"></div>
+    <div id="letterbox-bottom" class="letterbox"></div>
+    <div id="fx-fade"></div>
+    <div id="reticle"></div>
+
+    <!-- HUD -->
+    <div id="hud">
+      <div id="objective-box">
+        <div id="scene-tag">SCENE 1 — THE NIGHT JOURNEY</div>
+        <div id="objective-text"></div>
+      </div>
+      <div id="hud-top-right">
+        <button id="btn-journal" class="hud-btn" type="button">Journal [Tab] (<span id="clue-count">0</span>/3)</button>
+        <button id="btn-flash-hud" class="hud-btn" type="button">Flashlight [F]</button>
+        <button id="btn-settings-hud" class="hud-btn" type="button">Menu [Esc]</button>
+      </div>
+      <div id="bell-badge">🔔 Brass bell</div>
+      <div id="prompt-pill">[E] Examine</div>
+      <div id="subtitle-box">
+        <div id="sub-speaker"></div>
+        <div id="sub-text"></div>
+      </div>
+      <div id="toast"></div>
+    </div>
+
+    <!-- Touch controls -->
+    <div id="touch-ui">
+      <div class="dpad">
+        <div></div><button class="tbtn" id="t-up" type="button">W</button><div></div>
+        <button class="tbtn" id="t-left" type="button">A</button>
+        <button class="tbtn" id="t-down" type="button">S</button>
+        <button class="tbtn" id="t-right" type="button">D</button>
+      </div>
+      <div class="tacts">
+        <button class="tact" id="t-interact" type="button">INTERACT [E]</button>
+        <button class="tact" id="t-flash" type="button">FLASHLIGHT [F]</button>
+        <button class="tact" id="t-journal" type="button">JOURNAL</button>
+      </div>
+    </div>
+
+    <!-- Loading -->
+    <div id="loading" class="overlay">
+      <div class="title-sub">Loading</div>
+      <div class="lead-copy" id="loading-text">Preparing the last local…</div>
+      <div id="loading-bar"><div id="loading-fill"></div></div>
+    </div>
+
+    <!-- Title screen -->
+    <div id="title-screen" class="overlay hidden">
+      <div class="title-main" id="title-heading">THE LAST LOCAL</div>
+      <div class="title-sub" id="title-sub">The Building Between Stations</div>
+      <div class="lead-copy" id="title-lead">
+        11:00 PM between Dahisar and Mira Road. When an overhead-wire failure stalls the last local,
+        five friends step off toward an abandoned building that remembers them.
+      </div>
+      <div class="btn-row" id="title-buttons">
+        <button id="btn-new-game" class="btn-primary" type="button">NEW GAME</button>
+        <button id="btn-continue" class="btn-ghost" type="button">CONTINUE</button>
+        <button id="btn-title-settings" class="btn-ghost" type="button">SETTINGS</button>
+      </div>
+      <div class="hint-line">Headphones recommended · WASD move · Mouse look · E interact · F flashlight · Tab journal</div>
+      <div id="endings-seen" class="hint-line"></div>
+    </div>
+
+    <!-- Choice modal -->
+    <div id="choice-modal" class="overlay hidden">
+      <div class="choice-card">
+        <div id="choice-title" class="choice-heading"></div>
+        <div id="choice-list"></div>
+      </div>
+    </div>
+
+    <!-- Inspect modal -->
+    <div id="inspect-modal" class="overlay hidden">
+      <div class="inspect-card">
+        <div id="inspect-title" class="inspect-title"></div>
+        <canvas id="photo-canvas" width="480" height="260"></canvas>
+        <div id="inspect-body" class="inspect-body"></div>
+        <div class="btn-row" style="justify-content:flex-end;">
+          <button id="btn-flip-photo" class="btn-ghost inspect-btn" type="button">Flip photograph</button>
+          <button id="btn-close-inspect" class="btn-primary" type="button">Put down [E]</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Clock puzzle -->
+    <div id="clock-modal" class="overlay hidden">
+      <div class="clock-panel">
+        <div class="choice-heading" style="text-align:center;margin-bottom:4px;">The stopped wall clock &amp; brass bell</div>
+        <p class="muted">Set the hands using the evidence from the records room. The bell may be rung once — or left silent.</p>
+        <canvas id="clock-canvas" width="200" height="200"></canvas>
+        <div class="clock-readout" id="clock-readout">10:00</div>
+        <div class="btn-row" style="margin-bottom:16px;">
+          <button id="btn-hr-minus" class="hud-btn" type="button">−1 hr</button>
+          <button id="btn-hr-plus" class="hud-btn" type="button">+1 hr</button>
+          <button id="btn-min-minus" class="hud-btn" type="button">−15 min</button>
+          <button id="btn-min-plus" class="hud-btn" type="button">+15 min</button>
+        </div>
+        <div class="btn-row">
+          <button id="btn-clock-silent" class="btn-primary" type="button">Set time · bell silent</button>
+          <button id="btn-clock-ring" class="btn-ghost" type="button">Set time · ring bell</button>
+          <button id="btn-clock-cancel" class="btn-ghost" type="button">Step back</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Journal -->
+    <div id="journal-modal" class="overlay hidden">
+      <div class="choice-card" style="width:min(720px, 94vw);">
+        <div class="choice-heading" style="margin-bottom:4px;">Aarav's clue journal</div>
+        <p class="muted">Key evidence (<span id="j-key-count">0</span>/3) · Optional memories (<span id="j-opt-count">0</span>/3)</p>
+        <canvas id="journal-sketch" width="640" height="150" style="display:none;"></canvas>
+        <div id="journal-list" class="journal-grid"></div>
+        <div class="btn-row" style="justify-content:flex-end;">
+          <button id="btn-close-journal" class="btn-primary" type="button">Close [Tab]</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Settings -->
+    <div id="settings-modal" class="overlay hidden">
+      <div class="choice-card" style="width:min(520px, 92vw);">
+        <div class="choice-heading">Settings &amp; accessibility</div>
+        <p id="train-model-status" role="status" style="font-size:12px;overflow-wrap:anywhere">Checking train model...</p>
+        <div class="setting-row"><label for="set-train-bloom">Train bloom (F8; off on Low quality)</label><input id="set-train-bloom" type="checkbox" checked /></div>
+        <div class="setting-row"><label for="set-ceiling-lights">Train ceiling lights (F9)</label><input id="set-ceiling-lights" type="checkbox" checked /></div>
+        <div class="setting-row"><span>Audio volume</span><input id="set-vol" type="range" min="0" max="1" step="0.05" value="0.75" /></div>
+        <div class="setting-row"><span>Look sensitivity</span><input id="set-sens" type="range" min="0.4" max="2.4" step="0.1" value="1" /></div>
+        <div class="setting-row"><span>Subtitles</span><input id="set-subs" type="checkbox" checked /></div>
+        <div class="setting-row"><span>Subtitle size</span><input id="set-subsize" type="range" min="0.8" max="1.6" step="0.1" value="1" /></div>
+        <div class="setting-row"><span>Reduced flashing (lamp flicker)</span><input id="set-flash" type="checkbox" /></div>
+        <div class="setting-row"><span>Camera shake &amp; head bob</span><input id="set-shake" type="checkbox" checked /></div>
+        <div class="setting-row"><span>Temporary voices (browser text-to-speech)</span><input id="set-tts" type="checkbox" /></div>
+        <div class="setting-row"><span>Graphics quality</span>
+          <select id="set-quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select>
+        </div>
+        <div class="btn-row" style="margin-top:18px;">
+          <button id="btn-resume-settings" class="btn-primary" type="button">Resume</button>
+          <button id="btn-restart-game" class="btn-ghost" type="button">Restart story</button>
+          <button id="btn-to-title" class="btn-ghost" type="button">Title screen</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Ending -->
+    <div id="ending-screen" class="overlay hidden">
+      <div id="ending-badge" class="title-sub"></div>
+      <div id="ending-title" class="title-main" style="font-size:clamp(30px,5vw,56px);"></div>
+      <div id="ending-desc" class="lead-copy"></div>
+      <div id="ending-quote" class="ending-quote"></div>
+      <div id="post-credit-box"></div>
+      <div class="btn-row"><button id="btn-replay" class="btn-primary" type="button">PLAY AGAIN</button></div>
+    </div>
+  </div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

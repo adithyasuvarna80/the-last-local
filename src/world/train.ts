@@ -4,6 +4,7 @@
 // with ladder-bar grilles, transverse blue-molded benches, slatted luggage racks, barred windows
 // with upper louvers, doorway center pole with hazard stripes, and scrolling night scenery.
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { Physics } from '../core/physics';
 import { G } from '../core/physics';
 import type { Materials } from '../core/textures';
@@ -18,8 +19,8 @@ export class TrainEnv implements Env {
   moving = true;
   flicker: FlickerMode = 'steady';
   seats = {
-    L: [new THREE.Vector3(-1.02, 0, -2.75), new THREE.Vector3(-1.02, 0, -1.85), new THREE.Vector3(-1.02, 0, -0.35)],
-    R: [new THREE.Vector3(1.02, 0, -2.75), new THREE.Vector3(1.02, 0, -1.85), new THREE.Vector3(1.02, 0, -0.35)],
+    L: [-3.25, -2.05, 2.05, 3.25].map(z => new THREE.Vector3(-1.15, 0, z)),
+    R: [-3.25, -2.05, 2.05, 3.25].map(z => new THREE.Vector3(1.15, 0, z)),
   };
   windowInteract: Interactable;
   private fans: THREE.Object3D[] = [];
@@ -36,6 +37,21 @@ export class TrainEnv implements Env {
   private sweepZ = -18;
   private tubes: THREE.Mesh[] = [];
   private tubeMat: THREE.MeshBasicMaterial;
+  private proceduralInterior = new THREE.Group();
+  private blenderModel: THREE.Group | null = null;
+  private blenderLightMats: THREE.MeshStandardMaterial[] = [];
+  modelLoadError: string | null = null;
+  ceilingLightsEnabled = true;
+
+  get modelStatus() {
+    return {
+      model: this.blenderModel ? 'Blender GLB' : 'Procedural fallback',
+      trainSceneVisible: this.group.visible,
+      glbVisible: !!this.blenderModel?.visible,
+      fallbackVisible: this.proceduralInterior.visible,
+      error: this.modelLoadError,
+    };
+  }
   private t = 0;
   private flashTimer = 6;
   private ruinFlashBoost = 0;
@@ -43,219 +59,107 @@ export class TrainEnv implements Env {
   constructor(private phys: Physics, mats: Materials) {
     const g = this.group;
     const F = G.TRAIN;
+    const paint = mats.trainPaint;
+    const metal = new THREE.MeshStandardMaterial({ color: 0x6a7682, roughness: 0.4, metalness: 0.75 });
+    const seatMat = new THREE.MeshStandardMaterial({ color: 0x174f9e, roughness: 0.52, metalness: 0.08 });
+    const floorMat = withRepeat(mats.trainFloor, 1, 1);
 
-    // Authentic Mumbai Local material palette
-    const wallCream = new THREE.MeshStandardMaterial({ color: 0xc9c6bc, roughness: 0.72, metalness: 0.08 });
-    const wainscot = new THREE.MeshStandardMaterial({ color: 0x3b4856, roughness: 0.65, metalness: 0.15 });
-    const stainless = new THREE.MeshStandardMaterial({ color: 0x9aa3ad, roughness: 0.28, metalness: 0.88 });
-    const darkSteel = new THREE.MeshStandardMaterial({ color: 0x262b31, roughness: 0.5, metalness: 0.75 });
-    const seatBlue = new THREE.MeshStandardMaterial({ color: 0x164a96, roughness: 0.42, metalness: 0.12 });
-    const floorMat = withRepeat(mats.trainFloor, 1.5, 1.5);
-
-    // ---- Floor, Curved Ceiling & Bulkheads ----------------------------------
-    mkBox(g, 3.4, 0.3, 9.6, floorMat, 0, -0.15, 0, { collide: { phys, group: F }, tile: 1.4 });
-    // Arched roof shell
-    const roofGeo = new THREE.CylinderGeometry(1.72, 1.72, 9.6, 20, 1, true, 0, Math.PI);
-    roofGeo.rotateZ(Math.PI / 2);
-    roofGeo.rotateY(Math.PI / 2);
-    const roofMat = new THREE.MeshStandardMaterial({ color: 0xb8b6ae, roughness: 0.75, metalness: 0.1, side: THREE.BackSide });
-    const roof = new THREE.Mesh(roofGeo, roofMat);
-    roof.position.set(0, 2.25, 0);
-    roof.scale.set(1, 0.42, 1);
-    g.add(roof);
-    // Central ceiling vent duct strip
-    mkBox(g, 0.48, 0.04, 9.2, darkSteel, 0, 2.93, 0, { cast: false });
-
-    // End bulkheads (north -4.75, south +4.75)
-    for (const z of [-4.75, 4.75]) {
-      mkBox(g, 3.4, 2.95, 0.2, wallCream, 0, 1.47, z, { collide: { phys, group: F } });
-      mkBox(g, 3.36, 0.95, 0.22, wainscot, 0, 0.48, z, { cast: false });
-    }
-    // Twin grilled bulkhead ventilation windows at the far (-Z) end (classic ICF look)
-    for (const sx of [-0.52, 0.52]) {
-      mkBox(g, 0.55, 0.5, 0.06, darkSteel, sx, 1.85, -4.63, { cast: false });
-      for (let b = 0; b < 5; b++) {
-        mkBox(g, 0.5, 0.015, 0.02, stainless, sx, 1.67 + b * 0.09, -4.59, { cast: false });
+    // floor / ceiling / bulkheads
+    mkBox(g, 3.8, 0.3, 9.4, floorMat, 0, -0.15, 0, { collide: { phys, group: F }, tile: 1.5 });
+    mkBox(g, 3.8, 0.15, 9.4, paint, 0, 2.7, 0, { tile: 2 });
+    for (const z of [-4.7, 4.7]) {
+      const endWindows = [-1, 1].map(side => ({ a0: side < 0 ? -1.45 : 0.25, a1: side < 0 ? -0.25 : 1.45, y0: 1.18, y1: 2.12 }));
+      wall(g, phys, F, paint, 'x', z, -1.8, 1.8, 0, 2.7, 0.2, endWindows);
+      for (const w of endWindows) {
+        const cx = (w.a0 + w.a1) / 2;
+        mkBox(g, 1.3, 0.045, 0.045, metal, cx, w.y0, z);
+        mkBox(g, 1.3, 0.045, 0.045, metal, cx, w.y1, z);
+        for (const x of [w.a0, w.a1]) mkBox(g, 0.045, 0.99, 0.045, metal, x, 1.65, z);
+        for (const y of [1.4, 1.63, 1.86]) mkBox(g, 1.2, 0.012, 0.018, metal, cx, y, z);
       }
     }
 
-    // ---- Side Walls, Barred Windows & Open Doorways -------------------------
-    // Doorway vestibule at z in [0.15, 1.35]; barred windows elsewhere
-    const wins = [[-4.1, -2.55], [-2.2, -0.15], [1.65, 3.9]].map(([a0, a1]) => ({ a0, a1, y0: 0.98, y1: 2.02 }));
-    const doorOp = { a0: 0.15, a1: 1.35, y0: 0.0, y1: 2.18 };
-    for (const x of [-1.6, 1.6]) {
-      wall(g, phys, F, wallCream, 'z', x, -4.65, 4.65, 0, 2.45, 0.16, [...wins, doorOp], 2);
-      // Lower wainscot trim along solid wall segments
-      mkBox(g, 0.18, 0.85, 4.75, wainscot, x, 0.42, -2.25, { cast: false });
-      mkBox(g, 0.18, 0.85, 3.25, wainscot, x, 0.42, 3.0, { cast: false });
-      // Doorway threshold + central vertical grab pole + yellow/black hazard trim
-      mkBox(g, 0.24, 0.04, 1.24, stainless, x, 0.02, 0.75, { cast: false });
-      phys.addBox(x, 1.1, 0.75, 0.18, 2.2, 1.2, F); // invisible barrier so player doesn't fall out
-      const doorPole = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 2.2, 10), stainless);
-      doorPole.position.set(x * 0.96, 1.1, 0.75);
-      doorPole.castShadow = true;
-      g.add(doorPole);
-      // Hazard stripes on doorway pillars
-      const haz = textPlane(0.08, 1.9, (ctx, W, H) => {
-        ctx.fillStyle = '#e0b020'; ctx.fillRect(0, 0, W, H);
-        ctx.fillStyle = '#1a1a1a';
-        for (let y = -H; y < H * 2; y += 44) {
-          ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y + 26); ctx.lineTo(W, y + 48); ctx.lineTo(0, y + 22); ctx.fill();
-        }
-      });
-      for (const dz of [0.16, 1.34]) {
-        const h1 = haz.clone();
-        h1.position.set(x > 0 ? x - 0.095 : x + 0.095, 1.05, dz);
-        h1.rotation.y = x > 0 ? -Math.PI / 2 : Math.PI / 2;
-        g.add(h1);
-      }
-
-      // Barred windows with upper louver shutter & droplet glass
+    // side walls with barred window openings + central train doorway (z ∈ [-0.4, 0.4])
+    const wins = [[-4.0, -2.6], [-1.8, -0.75], [0.75, 1.8], [2.6, 4.0]].map(([a0, a1]) => ({ a0, a1, y0: 1.0, y1: 2.1 }));
+    const doorOp = { a0: -0.65, a1: 0.65, y0: 0.0, y1: 2.35 };
+    for (const x of [-1.8, 1.8]) {
+      wall(g, phys, F, paint, 'z', x, -4.6, 4.6, 0, 2.7, 0.18, [...wins, doorOp], 2);
+      // doorway threshold & frame
+      mkBox(g, 0.22, 0.06, 1.3, metal, x, 0.03, 0, { tile: 1 });
+      const doorwayPole = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 2.35, 8), metal);
+      doorwayPole.position.set(x, 1.18, 0); doorwayPole.castShadow = true; g.add(doorwayPole);
+      // invisible doorway barrier so the player doesn't fall off the moving train
+      phys.addBox(x, 1.1, 0, 0.18, 2.2, 1.3, F);
       for (const w of wins) {
-        const midZ = (w.a0 + w.a1) / 2;
-        const winW = w.a1 - w.a0;
-        // Aluminium window frame
-        mkBox(g, 0.2, 0.05, winW + 0.06, stainless, x, w.y0, midZ, { cast: false });
-        mkBox(g, 0.2, 0.05, winW + 0.06, stainless, x, w.y1, midZ, { cast: false });
-        // 4 horizontal safety bars
-        for (const y of [1.16, 1.35, 1.54, 1.73]) {
-          const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, winW, 6), stainless);
-          bar.rotation.x = Math.PI / 2; bar.position.set(x, y, midZ); g.add(bar);
+        for (const y of [1.18, 1.4, 1.62, 1.84, 2.04]) {
+          const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, w.a1 - w.a0, 6), metal);
+          bar.rotation.x = Math.PI / 2; bar.position.set(x, y, (w.a0 + w.a1) / 2); g.add(bar);
         }
-        // Half-pulled metal shutter louver at the top of the window
-        mkBox(g, 0.04, 0.22, winW - 0.04, stainless, x * 0.99, 1.9, midZ, { cast: false });
-        // Mist/rain droplets on glass
-        const glass = new THREE.Mesh(new THREE.PlaneGeometry(winW, 1.02), mats.glassDroplets);
-        glass.rotation.y = x > 0 ? -Math.PI / 2 : Math.PI / 2;
-        glass.position.set(x * 0.985, 1.5, midZ);
+        mkBox(g, 0.035, 1.16, 0.035, metal, x, 1.55, w.a0);
+        mkBox(g, 0.035, 1.16, 0.035, metal, x, 1.55, w.a1);
+        // mist/rain beads on a thin glass pane
+        const glass = new THREE.Mesh(new THREE.PlaneGeometry(w.a1 - w.a0, 1.1), mats.glassDroplets);
+        glass.rotation.y = x > 0 ? -Math.PI / 2 : Math.PI / 2; glass.position.set(x * 0.985, 1.55, (w.a0 + w.a1) / 2);
         g.add(glass);
       }
 
-      // Ribbed stainless-steel luggage racks above windows
-      for (const [z0, z1] of [[-4.4, -0.1], [1.55, 4.35]]) {
-        const len = z1 - z0, mz = (z0 + z1) / 2;
-        const outerBar = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, len, 8), stainless);
-        outerBar.rotation.x = Math.PI / 2; outerBar.position.set(x * 0.66, 2.08, mz); g.add(outerBar);
-        for (let r = 0; r < 4; r++) {
-          const slat = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, len, 6), stainless);
-          slat.rotation.x = Math.PI / 2; slat.position.set(x * (0.71 + r * 0.07), 2.08, mz); g.add(slat);
-        }
-        for (const bz of [z0 + 0.15, mz, z1 - 0.15]) {
-          mkBox(g, 0.48, 0.02, 0.03, stainless, x * 0.82, 2.08, bz, { cast: false });
-        }
-      }
-    }
-
-    // ---- Transverse Mumbai Local Seating Bays & Stainless Partitions -------
-    const buildBench = (side: -1 | 1, seatZ: number, faceDir: 1 | -1) => {
-      const bx = side * 1.04;
-      // Blue molded seat cushion
-      mkBox(g, 0.92, 0.06, 0.44, seatBlue, bx, 0.43, seatZ, { cast: true });
-      // Under-seat support frame
-      mkBox(g, 0.84, 0.04, 0.36, stainless, bx, 0.38, seatZ, { cast: false });
-      for (const lx of [side * 0.64, side * 1.42]) {
-        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.39, 8), stainless);
-        leg.position.set(lx, 0.195, seatZ); g.add(leg);
-      }
-      // Blue backrest angled slightly
-      const backZ = seatZ - faceDir * 0.21;
-      const back = mkBox(g, 0.9, 0.48, 0.05, seatBlue, bx, 0.72, backZ, { cast: true });
-      back.rotation.x = faceDir * 0.08;
-      // Stainless steel seat-end grab rail
-      const sideRail = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.56, 8), stainless);
-      sideRail.position.set(side * 0.58, 0.68, seatZ - faceDir * 0.08); g.add(sideRail);
-    };
-
-    const buildPartition = (side: -1 | 1, z: number, withLadder: boolean) => {
-      const bx = side * 1.04;
-      // Lower brushed stainless steel modesty panel
-      mkBox(g, 0.98, 0.88, 0.05, stainless, bx, 0.54, z, { cast: true });
-      // Rounded top chrome tube
-      const topTube = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.98, 8), stainless);
-      topTube.rotation.z = Math.PI / 2; topTube.position.set(bx, 1.0, z); g.add(topTube);
-      // Vertical stanchions up to luggage rack / ceiling rail
-      for (const sx of [side * 0.56, side * 1.52]) {
-        const st = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 2.38, 8), stainless);
-        st.position.set(sx, 1.24, z); g.add(st);
-      }
-      if (withLadder) {
-        // Horizontal stainless ladder-bars above the partition (classic Mumbai local look!)
-        for (let y = 1.12; y <= 2.18; y += 0.14) {
-          const rung = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.96, 6), stainless);
-          rung.rotation.z = Math.PI / 2; rung.position.set(bx, y, z); g.add(rung);
+    // Facing bench pairs on each side, with a clear centre aisle.
+    for (const side of [-1, 1]) {
+      for (const bay of [-2.65, 2.65]) {
+        for (const facing of [-1, 1]) {
+          const z = bay + facing * 0.6;
+          const x = side * 1.15;
+          mkBox(g, 1.24, 0.08, 0.56, seatMat, x, 0.45, z, { tile: 1 });
+          mkBox(g, 1.24, 0.53, 0.07, seatMat, x, 0.76, z + facing * 0.3, { tile: 1 });
+          for (const legX of [side * 0.57, side * 1.73]) {
+            for (const legZ of [z - 0.2, z + 0.2]) {
+              mkBox(g, 0.035, 0.41, 0.035, metal, legX, 0.21, legZ);
+            }
+          }
+          mkBox(g, 1.16, 0.035, 0.035, metal, x, 0.39, z - 0.2);
+          mkBox(g, 1.16, 0.035, 0.035, metal, x, 0.39, z + 0.2);
+          phys.addBox(x, 0.46, z, 1.24, 0.16, 0.56, F);
         }
       }
-    };
-
-    for (const side of [-1, 1] as const) {
-      // Bay 1 (main story bay): seats at z=-1.85 (facing +Z) and z=-0.35 (facing -Z)
-      buildBench(side, -1.85, 1);
-      buildBench(side, -0.35, -1);
-      buildPartition(side, 0.04, true);   // vestibule ladder partition
-      buildPartition(side, -2.35, false); // divider between Bay 1 and Bay 0
-
-      // Bay 0 (far -Z bay): seat at z=-2.75 (facing -Z) and z=-4.15 (facing +Z)
-      buildBench(side, -2.75, -1);
-      buildBench(side, -4.15, 1);
-
-      // Bay 2 (south +Z bay behind player): seat at z=1.9 (facing +Z) and z=3.45 (facing -Z)
-      buildPartition(side, 1.48, true);   // south vestibule ladder partition
-      buildBench(side, 1.9, 1);
-      buildBench(side, 3.45, -1);
-
-      // Clean box colliders covering each bay footprint (aisle x in [-0.54, 0.54] stays clear)
-      phys.addBox(side * 1.06, 0.55, -2.25, 1.02, 1.1, 4.4, F);
-      phys.addBox(side * 1.06, 0.55, 2.95, 1.02, 1.1, 2.9, F);
+      // luggage rack rails
+      const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 8.6, 6), metal);
+      rail.rotation.x = Math.PI / 2; rail.position.set(side * 1.0, 2.05, 0); g.add(rail);
+      const rack = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.015, 8.4), metal);
+      rack.position.set(side * 1.3, 2.05, 0); g.add(rack);
     }
 
-    // ---- Overhead Grab Rails & Dense D-Ring Hand Straps --------------------
-    for (const sx of [-0.48, 0.48]) {
-      const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 8.8, 8), stainless);
-      rail.rotation.x = Math.PI / 2; rail.position.set(sx, 2.28, 0); g.add(rail);
-      for (let z = -3.9; z <= 3.9; z += 0.52) {
-        const s = new THREE.Group();
-        s.position.set(sx, 2.28, z);
-        const drop = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.14, 4), stainless);
-        drop.position.y = -0.07; s.add(drop);
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.011, 6, 14), stainless);
-        ring.position.y = -0.19; s.add(ring);
-        g.add(s); this.straps.push(s);
-      }
+    // overhead bar and handles above the aisle
+    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 8.6, 8), metal);
+    bar.rotation.x = Math.PI / 2; bar.position.set(0, 2.25, 0); g.add(bar);
+
+    // swaying hand-straps
+    for (let i = 0; i < 24; i++) {
+      const z = -4 + Math.floor(i / 2) * 0.72, s = new THREE.Group();
+      s.position.set(i % 2 ? 0.45 : -0.45, 2.25, z);
+      const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.28, 4), metal); rope.position.y = -0.14; s.add(rope);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.012, 6, 14), metal); ring.position.y = -0.34; s.add(ring);
+      g.add(s); this.straps.push(s);
     }
 
-    // ---- Caged Ceiling Fans & Twin Fluorescent Tubes ------------------------
-    for (const z of [-2.8, 0.0, 2.8]) {
-      for (const sx of [-0.88, 0.88]) {
-        const mount = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 0.14, 10), darkSteel);
-        mount.position.set(sx, 2.66, z); g.add(mount);
-        // Wire fan guard cage
-        const cageRing = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.008, 6, 20), darkSteel);
-        cageRing.rotation.x = Math.PI / 2; cageRing.position.set(sx, 2.55, z); g.add(cageRing);
-        const cageBottom = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.006, 6, 16), darkSteel);
-        cageBottom.rotation.x = Math.PI / 2; cageBottom.position.set(sx, 2.5, z); g.add(cageBottom);
-
-        const fan = new THREE.Group(); fan.position.set(sx, 2.55, z);
-        const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.06, 10), darkSteel); fan.add(hub);
-        for (let i = 0; i < 3; i++) {
-          const blade = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.008, 0.08), darkSteel);
-          const a = (i * Math.PI * 2) / 3;
-          blade.rotation.y = -a; blade.position.set(Math.cos(a) * 0.11, -0.01, Math.sin(a) * 0.11); fan.add(blade);
-        }
-        g.add(fan); this.fans.push(fan);
+    // ceiling fans + paired diffused light panels
+    for (const z of [-2.2, 2.2]) {
+      const fan = new THREE.Group(); fan.position.set(0, 2.58, z);
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.07, 10), metal); fan.add(hub);
+      for (let i = 0; i < 3; i++) {
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.012, 0.11), metal);
+        const a = (i * Math.PI * 2) / 3; blade.rotation.y = -a; blade.position.set(Math.cos(a) * 0.3, -0.02, Math.sin(a) * 0.3); fan.add(blade);
       }
     }
-
-    this.tubeMat = new THREE.MeshBasicMaterial({ color: 0xe4fff4 });
-    for (const z of [-2.4, 0.7, 3.2]) {
-      for (const sx of [-0.42, 0.42]) {
-        const housing = mkBox(g, 0.14, 0.04, 1.8, stainless, sx, 2.8, z, { cast: false });
-        housing.rotation.z = sx > 0 ? 0.22 : -0.22;
-        const tube = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.035, 1.72), this.tubeMat);
-        tube.position.set(sx, 2.78, z); tube.rotation.z = sx > 0 ? 0.22 : -0.22;
-        g.add(tube); this.tubes.push(tube);
+    this.tubeMat = new THREE.MeshBasicMaterial({ color: 0xe5f5f2 });
+    for (const z of [-2.2, 2.2]) {
+      for (const x of [-0.58, 0.58]) {
+        mkBox(g, 0.22, 0.065, 2.76, metal, x, 2.62, z);
+        const diffuser = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.025, 2.63), this.tubeMat);
+        diffuser.position.set(x, 2.575, z); g.add(diffuser); this.tubes.push(diffuser);
+        for (const end of [-1, 1]) mkBox(g, 0.23, 0.075, 0.045, metal, x, 2.59, z + end * 1.35);
+        const light = new THREE.PointLight(0xd9f0eb, 15, 5.8, 1.7);
+        light.position.set(x, 2.45, z); g.add(light); this.lights.push(light);
       }
-      const l = new THREE.PointLight(0xcfeee3, 8.5, 7.5, 1.6);
-      l.position.set(0, 2.45, z); g.add(l); this.lights.push(l);
     }
 
     // ---- Green LED Dot-Matrix Destination Board + Signage + Alarm Box -------
@@ -269,25 +173,14 @@ export class TrainEnv implements Env {
     }, 0.85);
     ledBoard.position.set(0, 2.48, -2.495); g.add(ledBoard);
 
-    const routeSticker = textPlane(1.4, 0.26, (ctx, W, H) => {
-      ctx.fillStyle = '#182b3c'; ctx.fillRect(0, 0, W, H);
-      ctx.fillStyle = '#f2e8c8'; ctx.font = `bold ${H * 0.4}px Arial`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText('DAHISAR  →  MIRA ROAD', W / 2, H * 0.38);
-      ctx.font = `${H * 0.24}px Arial`; ctx.fillStyle = '#9bb8cf'; ctx.fillText('WESTERN LINE · II CLASS', W / 2, H * 0.76);
-    }, 0.25);
-    routeSticker.position.set(0, 2.38, -4.64); g.add(routeSticker);
+    // Keep the short code-built compartment only as a fallback. Its lights stay
+    // outside this group so they can illuminate the full Blender carriage.
+    for (const child of [...g.children]) {
+      if (!this.lights.includes(child as THREE.PointLight)) this.proceduralInterior.add(child);
+    }
+    g.add(this.proceduralInterior);
 
-    const secondClass = textPlane(0.65, 0.2, (ctx, W, H) => {
-      ctx.fillStyle = '#7a2230'; ctx.fillRect(0, 0, W, H);
-      ctx.fillStyle = '#fff'; ctx.font = `bold ${H * 0.4}px Arial`; ctx.textAlign = 'center';
-      ctx.fillText('SECOND CLASS', W / 2, H * 0.62);
-    });
-    secondClass.position.set(0, 2.25, 4.64); secondClass.rotation.y = Math.PI; g.add(secondClass);
-
-    // Emergency alarm chain box on right pillar
-    mkBox(g, 0.05, 0.24, 0.16, new THREE.MeshStandardMaterial({ color: 0x9a2020, roughness: 0.5 }), 1.5, 1.72, -0.05, { cast: false });
-
-    // ---- Outside Night Scenery ----------------------------------------------
+    // outside scenery -----------------------------------------------------
     g.add(this.scenery);
     const outsideGround = new THREE.Mesh(new THREE.PlaneGeometry(120, 160), withRepeat(mats.mud, 30, 40));
     outsideGround.rotation.x = -Math.PI / 2; outsideGround.position.y = -1.0; outsideGround.receiveShadow = true; this.scenery.add(outsideGround);
@@ -300,7 +193,8 @@ export class TrainEnv implements Env {
       const p = new THREE.Group();
       const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 7, 6), new THREE.MeshStandardMaterial({ color: 0x1e2329 }));
       mast.position.y = 2.5; p.add(mast);
-      const lamp = glowSprite(0xff9838, 1.8, 0.95); lamp.position.set(-0.5, 5.9, 0); p.add(lamp);
+      const lamp = glowSprite(0xff9838, 1.6, 0.95); lamp.position.set(-0.5, 5.9, 0); p.add(lamp);
+      const l = new THREE.PointLight(0xff8a30, 12, 22, 1.8); l.position.set(-0.5, 5.8, 0); p.add(l);
       p.position.set(6.2, -1, -45 + i * 15); this.scenery.add(p); this.poles.push(p);
     }
     for (let i = 0; i < 14; i++) {
@@ -318,7 +212,80 @@ export class TrainEnv implements Env {
     this.ruinGlow = glowSprite(0xe6a85a, 5, 0.0); this.ruinGlow.position.set(14.5, 14.2, -1.2); g.add(this.ruinGlow);
     this.ruinLight = new THREE.PointLight(0xe6a85a, 0, 12, 2); this.ruinLight.position.set(15, 14.2, -1.2); g.add(this.ruinLight);
 
-    this.windowInteract = { id: 'train_window', label: '[E] Look out of the window', pos: new THREE.Vector3(1.45, 1.55, -1.1), radius: 3.2, maxAngle: 1.2 };
+    this.windowInteract = { id: 'train_window', label: '[E] Look out of the window', pos: new THREE.Vector3(1.65, 1.55, 1.1), radius: 2.0, maxAngle: 1.0 };
+  }
+
+  get usesBlenderModel(): boolean { return this.blenderModel !== null; }
+
+  seatPose(side: 'L' | 'R', z: number, position: -1 | 1): { x: number; z: number; ry: number } {
+    if (!this.blenderModel) return {
+      x: (side === 'L' ? -1.15 : 1.15) + position * 0.28,
+      z, ry: z === -3.25 || z === 2.05 ? 0 : Math.PI,
+    };
+    const modelZ = z === -3.25 ? -0.53 : z === -2.05 ? 0.53 : z === 2.05 ? 4.67 : 5.73;
+    return { x: (side === 'L' ? -1.25 : 1.25) + position * 0.28, z: modelZ, ry: modelZ === -0.53 || modelZ === 4.67 ? 0 : Math.PI };
+  }
+
+  async loadModel(): Promise<void> {
+    try {
+      const { scene } = await new GLTFLoader().loadAsync(new URL('models/mumbai_local_exterior.glb', document.baseURI).href);
+      scene.rotation.y = Math.PI / 2; // Blender carriage length (X) becomes game length (Z).
+      scene.position.y = -1.12; // Blender floor top becomes the playable y=0 floor.
+      scene.traverse((object) => {
+        if (!(object instanceof THREE.Mesh)) return;
+        object.castShadow = true;
+        object.receiveShadow = true;
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+        for (const material of materials) {
+          if (material instanceof THREE.MeshStandardMaterial && material.name.includes('ceiling_light_strip')) {
+            this.blenderLightMats.push(material);
+          }
+        }
+      });
+      this.group.add(scene);
+      this.blenderModel = scene;
+      this.proceduralInterior.visible = false;
+      this.phys.clearEnvironmentColliders(G.TRAIN);
+      this.buildModelColliders();
+      this.seats = {
+        L: [-0.53, 0.53, 4.67, 5.73].map(z => new THREE.Vector3(-1.25, 0, z)),
+        R: [-0.53, 0.53, 4.67, 5.73].map(z => new THREE.Vector3(1.25, 0, z)),
+      };
+      this.windowInteract.pos.set(1.65, 1.55, 0.85);
+      for (const [i, light] of this.lights.entries()) {
+        // Offset the light below the diffuser to avoid a near-surface hotspot.
+        light.position.set(0, 2.35, [-7, -2.3, 2.3, 7][i]);
+        light.distance = 5.4;
+      }
+    } catch (error) {
+      this.modelLoadError = error instanceof Error ? error.message : String(error);
+      console.warn('Could not load playable Blender train model; using code-built fallback', error);
+    }
+    console.info('[Train model]', this.modelStatus);
+  }
+
+  private buildModelColliders(): void {
+    const F = G.TRAIN;
+    this.phys.addBox(0, -0.1, 0, 3.75, 0.2, 22, F);
+    for (const z of [-10.92, 10.92]) this.phys.addBox(0, 1.35, z, 3.75, 2.7, 0.14, F);
+    const doors = [-7.8, -2.6, 2.6, 7.8];
+    const edges = [-11, ...doors.flatMap(z => [z - 0.825, z + 0.825]), 11];
+    for (const x of [-1.89, 1.89]) {
+      for (let i = 0; i < edges.length - 1; i += 2) {
+        const a = edges[i], b = edges[i + 1];
+        this.phys.addBox(x, 1.45, (a + b) / 2, 0.12, 2.9, b - a, F);
+      }
+      for (const z of doors) {
+        // The doors look open, but the boundary keeps the player aboard.
+        this.phys.addBox(x, 1.1, z, 0.12, 2.2, 1.65, F);
+        this.phys.addCylinder(x, 1.3, z, 0.04, 2.65, F);
+      }
+    }
+    for (const side of [-1, 1]) for (const bay of [-9.65, -5.2, 0, 5.2, 9.65]) {
+      for (const facing of [-1, 1]) {
+        this.phys.addBox(-side * 1.25, 0.5, -(bay + facing * 0.53), 1.28, 0.12, 0.54, F);
+      }
+    }
   }
 
   setMoving(m: boolean): void { this.moving = m; }
@@ -363,9 +330,11 @@ export class TrainEnv implements Env {
       case 'flicker': k = Math.sin(t * 31) > 0.55 || Math.sin(t * 13.7) > 0.93 ? 0.12 : 0.7; break;
       case 'off': k = 0; break;
     }
-    this.lights.forEach((l) => (l.intensity = 8.5 * k));
-    this.tubeMat.color.setScalar(0.15 + 0.85 * Math.min(1, k * 1.4));
-    this.tubeMat.color.multiply(new THREE.Color(0.9, 1.0, 0.95));
+    if (!this.ceilingLightsEnabled) k = 0;
+    // Keep the existing story multiplier; the occupied bay is the brightest pool.
+    this.lights.forEach((l, i) => (l.intensity = (this.blenderModel ? [2.4, 5.5, 6.5, 3.2][i] : 5.5) * k));
+    this.tubeMat.color.copy(new THREE.Color(0xe5f5f2)).multiplyScalar(0.07 + 0.93 * Math.min(1, k * 1.4));
+    for (const material of this.blenderLightMats) material.emissiveIntensity = 2.8 * k;
   }
 
   reset(): void {

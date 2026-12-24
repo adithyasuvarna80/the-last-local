@@ -1,0 +1,33 @@
+{
+  "target": "http://127.0.0.1:4173",
+  "method": "New Game click, real ArrowLeft input, no dialogue skipping or state forcing; observed natural Scene 1 to Scene 2 transition.",
+  "observedMilestones": [
+    {
+      "elapsed": 19.4279,
+      "phase": "TRAIN_1",
+      "line": 0
+    },
+    {
+      "elapsed": 40.13317,
+      "phase": "TRAIN_1",
+      "line": 5
+    },
+    {
+      "elapsed": 58.7248,
+      "phase": "TRAIN_1",
+      "line": 9
+    },
+    {
+      "elapsed": 72.2561,
+      "phase": "TRAIN_2",
+      "flicker": "flicker"
+    }
+  ],
+  "outcome": {
+    "phase": "TRAIN_2",
+    "flicker": "dim",
+    "moving": false
+  },
+  "consoleErrorsObserved": 0,
+  "note": "The automation collection binding lost the detailed polling array; these milestones are transcribed from actual tool observations. An automation-side collection error occurred after observing TRAIN_2, not a game exception."
+}

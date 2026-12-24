@@ -170,9 +170,8 @@ export class Director {
   }
 
   // ------------------------------------------------------------------ Scenes 1–3 (train)
-  private seat(side: 'L' | 'R', z: number): { x: number; y: number; z: number; ry: number; pose: 'sit' } {
-    const front = z > -1.0;
-    return { x: side === 'L' ? -1.02 : 1.02, y: 0.08, z: front ? -0.35 : -1.85, ry: front ? Math.PI : 0, pose: 'sit' };
+  private seat(side: 'L' | 'R', z: number, position: -1 | 1): { x: number; y: number; z: number; ry: number; pose: 'sit' } {
+    return { ...this.g.train.seatPose(side, z, position), y: 0.1, pose: 'sit' };
   }
 
   private async sceneTrain(w: ReturnType<Director['guard']>): Promise<void> {
@@ -184,8 +183,8 @@ export class Director {
     g.train.reset(); g.train.setMoving(true);
     g.audio.setAmbience('train');
     g.placeCast({
-      ROHAN: this.seat('L', -0.3), KABIR: this.seat('L', -1.9),
-      SANA: this.seat('R', -0.3), MEERA: this.seat('R', -1.9),
+      ROHAN: this.seat('L', -3.25, -1), KABIR: this.seat('L', -3.25, 1),
+      SANA: this.seat('R', -2.05, -1), MEERA: this.seat('R', -2.05, 1),
     });
     g.setPlayer(0, 0, 3.4, 0, 0);
     g.controlEnabled = true; g.followOn = false; g.sprintAllowed = false;
@@ -756,7 +755,7 @@ export class Director {
     g.audio.setAmbience('train');
     g.ui.setCinematic(true);
     g.placeCast({
-      AARAV: { ...this.seat('R', 0.3) }, ROHAN: { ...this.seat('L', -1.3) }, KABIR: { ...this.seat('L', 0.3) }, SANA: { ...this.seat('R', -1.3) },
+      AARAV: { ...this.seat('R', 2.05, -1) }, ROHAN: { ...this.seat('L', -3.25, -1) }, KABIR: { ...this.seat('L', -3.25, 1) }, SANA: { ...this.seat('R', -2.05, -1) },
     });
     g.showAarav(true);
     for (const n of ['AARAV', 'ROHAN', 'KABIR', 'SANA'] as CharName[]) { g.cast[n].root.userData.fixedLook = false; g.cast[n].fear = 0; g.cast[n].frozen = false; }
@@ -775,7 +774,8 @@ export class Director {
     g.fearTarget = 0.7;
     // the camera turns to the empty fifth seat
     g.audio.seatCreak();
-    await w(g.camTo(v3(0.2, 1.4, 0.6), v3(1.1, 0.7, -2.6), 3.2, 52));
+    const emptySeat = g.train.seatPose('R', -3.25, 1);
+    await w(g.camTo(v3(0.2, 1.4, 0.6), v3(emptySeat.x, 0.7, emptySeat.z), 3.2, 52));
     g.audio.seatCreak();
     await w(this.dialogue.play([{ s: 'THE WATCHMAN', t: 'Agli baar... paanch poore hone chahiye.', d: 4.0, fx: 'watchmanC' }]));
     g.train.flicker = 'off';
@@ -806,10 +806,11 @@ export class Director {
     g.enterEnv('train'); g.train.reset(); g.train.setMoving(true); g.audio.setAmbience('train');
     g.placeCast({});
     this.strangers ??= createStrangers().map((s) => { g.scene.add(s.root); return s; });
-    const seats: [number, number][] = [[-1, -0.3], [-1, -1.9], [1, -0.3], [1, -1.9]];
+    const seats: ['L' | 'R', number, -1 | 1][] = [['L', -3.25, -1], ['L', -3.25, 1], ['R', -2.05, -1], ['R', -2.05, 1]];
     this.strangers.forEach((s, i) => {
-      const [side, z] = seats[i];
-      s.root.visible = true; s.pose = 'sit'; s.setPosition(side * 1.12, 0.1, z, side < 0 ? Math.PI / 2 : -Math.PI / 2); s.fear = 0; s.frozen = false; s.talking = false; s.setOpacity(1);
+      const [side, z, position] = seats[i];
+      const seat = this.seat(side, z, position);
+      s.root.visible = true; s.pose = 'sit'; s.setPosition(seat.x, seat.y, seat.z, seat.ry); s.fear = 0; s.frozen = false; s.talking = false; s.setOpacity(1);
     });
     g.ui.setCinematic(true);
     g.camSet(v3(0, 1.45, 3.0), v3(0, 1.2, -1), 62);

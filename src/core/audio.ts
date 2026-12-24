@@ -24,6 +24,8 @@ export class AudioEngine {
   private heartRate = 0;
   private heartTimer = 0;
   private files = new Map<string, Howl>();
+  private trainLoop: Howl | null = null;
+  private steps: Howl | null = null;
   started = false;
 
   init(): void {
@@ -39,6 +41,11 @@ export class AudioEngine {
     void this.ctx.resume();
     this.noiseBuf = this.makeNoise(2, false);
     this.brownBuf = this.makeNoise(4, true);
+    this.steps = new Howl({
+      src: [`${import.meta.env.BASE_URL}audio/freesound_community-loud-footsteps-62038.mp3`],
+      volume: 0.3,
+      sprite: { step0: [520, 300], step1: [1040, 300], step2: [5480, 300], step3: [8720, 300] },
+    });
   }
 
   setVolume(v: number): void {
@@ -128,11 +135,12 @@ export class AudioEngine {
   trainClack() { this.tone(110, 48, 0.09, 'triangle', 0.13); this.noise(0.07, 450, 0.06, 'bandpass'); }
   trainBrake() { this.noise(2.4, 1800, 0.12, 'bandpass', 0, 3); this.tone(920, 300, 2.2, 'sawtooth', 0.05); this.noise(2.0, 260, 0.25, 'lowpass'); }
   paChime() { this.tone(523.25, 523.25, 0.5, 'sine', 0.14); this.tone(659.25, 659.25, 0.7, 'sine', 0.14, 0, 0.26); this.noise(1.4, 2600, 0.02, 'bandpass'); }
-  footstep(surface: 'concrete' | 'mud' | 'metal' | 'wood' = 'concrete') {
-    const m = { concrete: [95, 380, 0.1], mud: [70, 600, 0.12], metal: [150, 1400, 0.11], wood: [120, 520, 0.11] }[surface];
-    this.tone(m[0], 36, 0.09, 'triangle', m[2]);
-    this.noise(0.08, m[1], 0.05, 'bandpass');
+  footstep(_surface: 'concrete' | 'mud' | 'metal' | 'wood' = 'concrete') {
+    if (this.steps?.state() !== 'loaded') return;
+    this.steps.stop();
+    this.steps.play(`step${Math.floor(Math.random() * 4)}`);
   }
+  stopSteps(): void { if (this.steps?.playing()) this.steps.stop(); }
   doorGroan() {
     this.tone(160, 112, 1.4, 'sawtooth', 0.05); this.tone(168, 118, 1.4, 'sawtooth', 0.04, 0.2);
     this.noise(1.2, 300, 0.07, 'lowpass');
@@ -211,6 +219,7 @@ export class AudioEngine {
   setAmbience(mode: AmbienceMode): void {
     if (!this.ctx || !this.out || !this.noiseBuf || !this.brownBuf) return;
     if (this.ambience?.mode === mode) return;
+    this.trainLoop?.stop();
     const ctx = this.ctx;
     const prev = this.ambience;
     if (prev) {
@@ -246,10 +255,7 @@ export class AudioEngine {
     };
 
     if (mode === 'train') {
-      addNoise(true, 'lowpass', 220, 1.6);                // rumble
-      addNoise(false, 'bandpass', 2400, 0.012, 4, { rate: 0.13, depth: 900, target: 'freq' }); // rail squeal
-      addOsc('sine', 52, 0.05, 120);                       // fan/engine hum
-      addOsc('sine', 100, 0.014);
+      this.trainLoop = this.playFile('arunangshubanerjee-indian-train-sound-from-vestibule-realistic-interior-noise-314562.mp3', 0.3, true);
     } else if (mode === 'outdoor') {
       addNoise(true, 'lowpass', 400, 1.0);
       addNoise(false, 'bandpass', 700, 0.03, 1.2, { rate: 0.07, depth: 0.025, target: 'gain' }); // wind

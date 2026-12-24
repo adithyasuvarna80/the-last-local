@@ -20,6 +20,7 @@ export interface DynamicProp {
 
 export class Physics {
   world: RAPIER.World;
+  private environmentColliders = new Map<Group, RAPIER.Collider[]>();
   private playerBody: RAPIER.RigidBody;
   private playerCollider: RAPIER.Collider;
   private controller: RAPIER.KinematicCharacterController;
@@ -60,7 +61,9 @@ export class Physics {
     const desc = RAPIER.ColliderDesc.cuboid(w / 2, h / 2, d / 2)
       .setTranslation(cx, cy, cz)
       .setCollisionGroups(groups(group, 0xffff));
-    return this.world.createCollider(desc);
+    const collider = this.world.createCollider(desc);
+    this.trackEnvironmentCollider(group, collider);
+    return collider;
   }
 
   addBoxMinMax(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, group: Group): RAPIER.Collider {
@@ -69,7 +72,9 @@ export class Physics {
 
   addCylinder(cx: number, cy: number, cz: number, radius: number, height: number, group: Group): RAPIER.Collider {
     const desc = RAPIER.ColliderDesc.cylinder(height / 2, radius).setTranslation(cx, cy, cz).setCollisionGroups(groups(group, 0xffff));
-    return this.world.createCollider(desc);
+    const collider = this.world.createCollider(desc);
+    this.trackEnvironmentCollider(group, collider);
+    return collider;
   }
 
   /** Rotated box collider around the X axis (smooth ramp for stairs). */
@@ -78,7 +83,21 @@ export class Physics {
       .setTranslation(cx, cy, cz)
       .setRotation({ x: Math.sin(rotX / 2), y: 0, z: 0, w: Math.cos(rotX / 2) })
       .setCollisionGroups(groups(group, 0xffff));
-    return this.world.createCollider(desc);
+    const collider = this.world.createCollider(desc);
+    this.trackEnvironmentCollider(group, collider);
+    return collider;
+  }
+
+  private trackEnvironmentCollider(group: Group, collider: RAPIER.Collider): void {
+    const list = this.environmentColliders.get(group) ?? [];
+    list.push(collider);
+    this.environmentColliders.set(group, list);
+  }
+
+  /** Replace the static colliders for one environment after loading its authored model. */
+  clearEnvironmentColliders(group: Group): void {
+    for (const collider of this.environmentColliders.get(group) ?? []) this.world.removeCollider(collider, true);
+    this.environmentColliders.delete(group);
   }
 
   removeCollider(c: RAPIER.Collider | null | undefined): void {

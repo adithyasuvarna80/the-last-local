@@ -63,7 +63,7 @@ The story lives in `src/story/script.ts` (text) and `src/story/director.ts` (flo
 
 Be aware of these when planning production:
 
-- **Art is procedural.** There are no Blender models yet. Everything (train, tracks, mangroves, building, characters) is generated in code with procedural PBR textures. The characters are articulated stylised humanoids, not final models. Replace them with GLB assets from Blender when ready (`public/models/README.md`).
+- **Art is in transition.** The Blender Mumbai local is now used for both the playable carriage and the exterior train, with a Blender track section outside. The mangroves, building and characters still use procedural geometry and textures. The characters are articulated stylised humanoids, not final models (`public/models/README.md`).
 - **Audio is synthesised** with Web Audio and routed through Howler's master gain. Real recordings can be added to `public/audio/` (`public/audio/README.md`). Voices are text-to-speech only if the player enables it; there are no voice recordings.
 - **WebGPU is not implemented.** The renderer is WebGL2 only. The tech notes suggest WebGPU as an optional later path.
 - **No backend.** No Supabase or Node server; saves are local to the browser. Add one later only if you want cloud saves.
