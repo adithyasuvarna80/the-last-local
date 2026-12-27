@@ -1,3 +1,4 @@
+import { initTitleAtmosphere } from './title-atmosphere';
 // DOM UI layer: HUD, subtitles, prompts, choices, inspect cards, clock puzzle, journal, settings, endings.
 import { flags, settings, saveSettings, readSave, type ClueId, type OptionalId } from './state';
 
@@ -22,7 +23,7 @@ export interface ChoiceOption {
 export interface InspectOptions {
   title: string;
   body: string;
-  photo?: boolean;
+  photo?: boolean | 'birthday';
   /** called when the reverse side is shown (returns replacement body text) */
   onFlip?: () => string;
 }
@@ -39,9 +40,12 @@ export const JOURNAL_ENTRIES: [ClueId | OptionalId, string, string][] = [
 export class UI {
   modalOpen = false;
   private openModals = new Set<string>();
+  private settingsReturnFocus: HTMLElement | null = null;
   private promptText: string | null = null;
   private subtitleTimer: number | null = null;
   private toastTimer: number | null = null;
+  private fadesInProgress = 0;
+  get fading(): boolean { return this.fadesInProgress > 0; }
   private clockState = { h: 10, m: 0 };
   private clockResolve: ((r: { ring: boolean } | null) => void) | null = null;
   private inspectResolve: (() => void) | null = null;
@@ -52,14 +56,22 @@ export class UI {
   onToTitle: () => void = () => { };
   onJournalToggle: () => void = () => { };
   onFlashlightToggle: () => void = () => { };
+  onChoiceOpen: () => void = () => { };
+  onChoiceTick: () => void = () => { };
 
   constructor() {
+    initTitleAtmosphere();
+    new ResizeObserver(() => this.placeConsequenceNotice()).observe($('subtitle-box'));
+    $('choice-lock-hint').addEventListener('click', () => {
+      const lock = $<HTMLCanvasElement>('gl-canvas').requestPointerLock();
+      void lock?.then(() => $('choice-lock-hint').classList.add('hidden')).catch(() => {});
+    });
     $('btn-journal').addEventListener('click', () => this.toggleJournal());
     $('btn-flash-hud').addEventListener('click', () => this.onFlashlightToggle());
     $('btn-close-journal').addEventListener('click', () => this.toggleJournal());
     $('btn-settings-hud').addEventListener('click', () => this.toggleSettings());
     $('btn-resume-settings').addEventListener('click', () => this.toggleSettings());
-    $('btn-restart-game').addEventListener('click', () => { this.closeModal('settings-modal'); this.onRestart(); });
+    $('btn-restart-game').addEventListener('click', () => { if (window.confirm('Restart the story? Your current checkpoint will be replaced.')) { this.closeModal('settings-modal'); this.onRestart(); } });
     $('btn-to-title').addEventListener('click', () => { this.closeModal('settings-modal'); this.onToTitle(); });
     $('btn-title-settings').addEventListener('click', () => this.toggleSettings());
 
@@ -80,6 +92,14 @@ export class UI {
       else if (e.code === 'ArrowRight') { e.preventDefault(); this.stepClock(0, 15); }
       else if (e.code === 'ArrowLeft') { e.preventDefault(); this.stepClock(0, -15); }
       else if (e.code === 'Enter') { e.preventDefault(); e.stopPropagation(); this.finishClock({ ring: false }); }
+    });
+
+    $('settings-modal').addEventListener('keydown', event => {
+      if (event.key !== 'Tab') return;
+      const items = Array.from($('settings-modal').querySelectorAll<HTMLElement>('button, input, select')).filter(el => el.getClientRects().length);
+      const first = items[0], last = items[items.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
     });
 
     // settings bindings
@@ -109,14 +129,17 @@ export class UI {
 
   // ---------- generic modal handling ----------
   private openModal(id: string): void {
+    if (id === 'settings-modal') this.settingsReturnFocus = document.activeElement as HTMLElement;
     $(id).classList.remove('hidden');
     this.openModals.add(id);
     this.modalOpen = true;
+    if (id === 'settings-modal') $('set-vol').focus();
   }
   private closeModal(id: string): void {
     $(id).classList.add('hidden');
     this.openModals.delete(id);
     this.modalOpen = this.openModals.size > 0;
+    if (id === 'settings-modal') this.settingsReturnFocus?.focus();
   }
   isOpen(id: string): boolean { return this.openModals.has(id); }
   closeAllModals(): void { for (const id of [...this.openModals]) this.closeModal(id); }
@@ -126,9 +149,22 @@ export class UI {
     $('loading-text').textContent = text;
     $('loading-fill').style.width = `${Math.round(pct * 100)}%`;
   }
-  hideLoading(): void { $('loading').classList.add('hidden'); }
+  async showBoarding(): Promise<void> {
+    this.showLoading('Boarding the 11:00 local...', 0);
+    $('loading').classList.add('boarding');
+    $('btn-loading-retry').classList.add('hidden');
+    this.openModal('loading');
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  }
+  loadingFailed(retry: () => void): void {
+    $('loading-text').textContent = 'Unable to board. Please try again.';
+    const button = $<HTMLButtonElement>('btn-loading-retry');
+    button.classList.remove('hidden'); button.onclick = retry; button.focus();
+  }
+  hideLoading(): void { this.closeModal('loading'); }
 
   showTitle(): void {
+    $('choice-lock-hint').classList.add('hidden');
     $('title-screen').classList.remove('hidden');
     $('hud').style.display = 'none';
     $('reticle').style.display = 'none';
@@ -140,7 +176,7 @@ export class UI {
   }
   /** title copy fades in after the "distant metallic knock" (§6 scene 0) */
   setTitleVisible(v: boolean): void {
-    for (const id of ['title-heading', 'title-sub', 'title-lead', 'title-buttons']) {
+    for (const id of ['title-heading', 'title-buttons']) {
       const el = $(id);
       el.style.transition = 'opacity 2.4s ease';
       el.style.opacity = v ? '1' : '0';
@@ -155,9 +191,10 @@ export class UI {
 
   fade(toBlack: boolean, ms = 700): Promise<void> {
     const f = $('fx-fade');
+    this.fadesInProgress++;
     f.style.transition = `opacity ${ms}ms ease`;
     f.style.opacity = toBlack ? '1' : '0';
-    return new Promise((r) => setTimeout(r, ms));
+    return new Promise((r) => setTimeout(() => { this.fadesInProgress--; r(); }, ms));
   }
   setCinematic(on: boolean): void { document.body.classList.toggle('cinematic', on); }
 
@@ -203,27 +240,67 @@ export class UI {
     sp.style.color = SPEAKER_COLORS[speaker] ?? '#e6dfd4';
     $('sub-text').textContent = text;
     box.style.opacity = '1';
+    requestAnimationFrame(() => this.placeConsequenceNotice());
     if (this.subtitleTimer) { clearTimeout(this.subtitleTimer); this.subtitleTimer = null; }
   }
-  hideSubtitle(): void { $('subtitle-box').style.opacity = '0'; }
+  hideSubtitle(): void { $('subtitle-box').style.opacity = '0'; this.placeConsequenceNotice(); }
+
+  private placeConsequenceNotice(): void {
+    const notice = $('choice-consequence');
+    notice.style.bottom = '24px';
+    if (notice.classList.contains('hidden')) return;
+    const subtitle = $('subtitle-box');
+    if (getComputedStyle(subtitle).opacity === '0') return;
+    const a = subtitle.getBoundingClientRect(), b = notice.getBoundingClientRect();
+    if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) {
+      notice.style.bottom = `${Math.max(24, window.innerHeight - a.top + 12)}px`;
+    }
+  }
 
   // ---------- choices ----------
   choice(title: string, options: ChoiceOption[]): Promise<number> {
     return new Promise((resolve) => {
+      $('choice-lock-hint').classList.add('hidden');
+      this.onChoiceOpen();
       $('choice-title').textContent = title;
       const list = $('choice-list');
       list.innerHTML = '';
+      let chosen = false;
+      const choose = (i: number) => {
+        if (chosen || options[i]?.disabled) return;
+        chosen = true;
+        window.removeEventListener('keydown', numberKey, true);
+        const canvas = $<HTMLCanvasElement>('gl-canvas');
+        try {
+          const lock = canvas.requestPointerLock();
+          void lock?.catch(() => $('choice-lock-hint').classList.remove('hidden'));
+        } catch { $('choice-lock-hint').classList.remove('hidden'); }
+        this.closeModal('choice-modal');
+        const notice = $('choice-consequence');
+        notice.classList.remove('hidden');
+        requestAnimationFrame(() => this.placeConsequenceNotice());
+        window.setTimeout(() => notice.classList.add('hidden'), 3000);
+        resolve(i);
+      };
+      const numberKey = (event: KeyboardEvent) => {
+        const i = Number(event.key) - 1;
+        if (i < 0 || i >= options.length || !Number.isInteger(i)) return;
+        event.preventDefault(); event.stopImmediatePropagation(); choose(i);
+      };
       options.forEach((opt, i) => {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'choice-opt';
         b.disabled = !!opt.disabled;
         const lab = document.createElement('span'); lab.textContent = opt.label; b.appendChild(lab);
-        if (opt.sub) { const s = document.createElement('small'); s.textContent = opt.sub; b.appendChild(s); }
-        b.addEventListener('click', () => { this.closeModal('choice-modal'); resolve(i); });
+        b.addEventListener('click', () => choose(i));
+        b.addEventListener('pointerenter', () => { if (!b.disabled) this.onChoiceTick(); });
+        b.addEventListener('focus', () => { if (!b.disabled) this.onChoiceTick(); });
         list.appendChild(b);
       });
       this.openModal('choice-modal');
+      window.addEventListener('keydown', numberKey, true);
+      list.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
     });
   }
 
@@ -238,8 +315,9 @@ export class UI {
       const flip = $('btn-flip-photo');
       if (opts.photo) {
         cv.style.display = 'block';
-        drawPhoto(cv, false);
-        flip.style.display = 'inline-block';
+        if (opts.photo === 'birthday') drawBirthdayPhoto(cv);
+        else drawPhoto(cv, false);
+        flip.style.display = opts.photo === 'birthday' ? 'none' : 'inline-block';
         flip.textContent = 'Flip photograph';
       } else { cv.style.display = 'none'; flip.style.display = 'none'; }
       this.inspectResolve = resolve;
@@ -344,6 +422,7 @@ export class UI {
 
   /** Esc closes whichever panel is open; otherwise opens the pause menu */
   escape(canOpenPause: boolean): void {
+    if (this.isOpen('loading')) return;
     if (this.isOpen('journal-modal')) { this.closeModal('journal-modal'); return; }
     if (this.isOpen('settings-modal')) { this.closeModal('settings-modal'); return; }
     if (this.isOpen('inspect-modal')) { this.closeInspect(); return; }
@@ -353,19 +432,47 @@ export class UI {
 
   // ---------- ending ----------
   showEnding(badge: string, badgeColor: string, title: string, desc: string, quote: string, postCredit?: string): void {
-    const b = $('ending-badge'); b.textContent = badge; b.style.color = badgeColor;
+    $('choice-lock-hint').classList.add('hidden');
+    $('btn-replay').textContent = 'RETRY';
+    $('btn-ending-title').classList.remove('hidden');
+    const screen = $('ending-screen');
+    screen.classList.remove('ending-reveal');
+    screen.dataset.ending = badge.includes('GOOD') ? 'good' : badge.includes('BAD') ? 'bad' : badge.includes('SECRET') ? 'secret' : 'left';
+    const b = $('ending-badge'); b.textContent = 'Ending'; b.style.removeProperty('color');
     $('ending-title').textContent = title;
     $('ending-desc').textContent = desc;
     $('ending-quote').textContent = quote;
     const pc = $('post-credit-box');
     if (postCredit) { pc.style.display = 'block'; pc.textContent = postCredit; } else pc.style.display = 'none';
     this.openModal('ending-screen');
+    void screen.offsetWidth;
+    screen.classList.add('ending-reveal');
   }
   hideEnding(): void { this.closeModal('ending-screen'); }
+  showLeftBehindEnding(): void {
+    this.showEnding('ENDING', '#a99673', 'LEFT BEHIND', 'The train moves again. Nobody remembers Meera. Her name lights up Aarav’s phone.', 'Five plates. Four friends.');
+  }
   onReplay(cb: () => void): void { $('btn-replay').addEventListener('click', cb); }
 }
 
 // ---------- 2D art: the old photograph, journal sketch ----------
+function drawBirthdayPhoto(c: HTMLCanvasElement): void {
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#777366'; ctx.fillRect(0, 0, c.width, c.height);
+  ctx.fillStyle = '#2b302e'; ctx.fillRect(0, 0, c.width, 155);
+  ctx.fillStyle = '#171b1a'; ctx.fillRect(24, 156, c.width - 48, 104);
+  for (const x of [85, 180, 300, 395]) {
+    ctx.fillStyle = '#252321'; ctx.beginPath(); ctx.arc(x, 102, 20, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#34332e'; ctx.fillRect(x - 25, 121, 50, 55);
+  }
+  for (const x of [80, 160, 240, 320, 400]) {
+    ctx.fillStyle = '#c1b8a1'; ctx.beginPath(); ctx.ellipse(x, 199, 25, 11, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#665f50'; ctx.lineWidth = 2; ctx.stroke();
+  }
+  ctx.fillStyle = '#aaa18e'; ctx.font = '14px Georgia';
+  ctx.fillText('Aarav’s birthday · 11:00 PM', 16, 245);
+}
+
 export function drawPhoto(c: HTMLCanvasElement, back: boolean): void {
   const ctx = c.getContext('2d')!;
   const W = c.width, H = c.height;

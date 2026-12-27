@@ -75,6 +75,7 @@ export class Game {
     t: number; dur: number; ease: (x: number) => number; resolve: () => void;
   } = null;
   private titleT = 0;
+  private cameraTransitionToken = 0;
 
   // timers
   private waits: { t: number; resolve: () => void; real: boolean }[] = [];
@@ -133,14 +134,13 @@ export class Game {
     this.applyQuality();
     this.resize();
     this.enterEnv('train');
-    const modelStatus = document.getElementById('train-model-status');
-    if (modelStatus) modelStatus.textContent = `${this.train.modelStatus.model}; GLB visible: ${this.train.modelStatus.glbVisible}; fallback visible: ${this.train.modelStatus.fallbackVisible}; loading errors: ${this.train.modelLoadError ?? 'none'}`;
+    document.getElementById('train-dev-settings')!.classList.toggle('hidden', !import.meta.env.DEV);
     const bloomToggle = document.getElementById('set-train-bloom') as HTMLInputElement;
     const ceilingToggle = document.getElementById('set-ceiling-lights') as HTMLInputElement;
     bloomToggle.addEventListener('change', () => this.fx.setTrainBloom(bloomToggle.checked));
     ceilingToggle.addEventListener('change', () => { this.train.ceilingLightsEnabled = ceilingToggle.checked; });
     window.addEventListener('keydown', (event) => {
-      if (event.repeat || this.env !== 'train' || (event.code !== 'F8' && event.code !== 'F9')) return;
+      if (!import.meta.env.DEV || event.repeat || this.env !== 'train' || (event.code !== 'F8' && event.code !== 'F9')) return;
       event.preventDefault();
       const toggle = event.code === 'F8' ? bloomToggle : ceilingToggle;
       toggle.checked = !toggle.checked;
@@ -148,10 +148,36 @@ export class Game {
     });
     this.input.onInteract = () => this.interact();
     this.input.onFlashlight = () => this.toggleFlashlight();
-    this.input.canLook = () => this.controlEnabled && !this.ui.modalOpen;
+    this.input.canLook = () => this.controlEnabled && !this.ui.modalOpen && !this.ui.fading;
     this.ui.onQuality = () => this.applyQuality();
     this.ui.onVolume = (v) => this.audio.setVolume(v);
     progress('Ready', 1);
+  }
+
+  preparing = false;
+
+  async prepareNewGame(): Promise<void> {
+    // Models and generated textures are already awaited by init; reuse them.
+    await this.audio.preload();
+    const textures = new Set<THREE.Texture>();
+    this.scene.traverse(object => {
+      if (!(object instanceof THREE.Mesh)) return;
+      for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
+        for (const value of Object.values(material)) if (value instanceof THREE.Texture) textures.add(value);
+      }
+    });
+    for (const texture of textures) this.renderer.initTexture(texture);
+    const objects: [THREE.Object3D, boolean][] = [];
+    this.scene.traverse(object => { objects.push([object, object.visible]); object.visible = true; });
+    try { await this.renderer.compileAsync(this.scene, this.camera); }
+    finally { for (const [object, visible] of objects) object.visible = visible; }
+  }
+
+  async renderReadyFrame(): Promise<void> {
+    this.updateCamera(0, this.elapsed);
+    await this.renderer.compileAsync(this.scene, this.camera);
+    this.fx.render(0, this.elapsed);
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
   }
 
   // ---------------------------------------------------------------- setup helpers
@@ -204,7 +230,7 @@ export class Game {
   eye(out = new THREE.Vector3()): THREE.Vector3 { return out.copy(this.player.feet).add(new THREE.Vector3(0, EYE_HEIGHT, 0)); }
 
   toggleFlashlight(): void {
-    if (this.phase === 'TITLE' || this.phase === 'ENDING' || this.phase === 'TRAIN_1' || this.phase === 'TRAIN_2') return;
+    if (this.ui.fading || this.phase === 'TITLE' || this.phase === 'ENDING' || this.phase === 'TRAIN_1' || this.phase === 'TRAIN_2') return;
     this.setFlashlight(!this.flashOn);
   }
   setFlashlight(on: boolean): void { this.flashOn = on; this.audio.click(); }
@@ -232,7 +258,12 @@ export class Game {
   // ---------------------------------------------------------------- async helpers
   wait(sec: number, real = false): Promise<void> { return new Promise((resolve) => this.waits.push({ t: sec, resolve, real })); }
   until(fn: () => boolean): Promise<void> { return new Promise((resolve) => this.conds.push({ fn, resolve })); }
-  clearAsync(): void { this.waits = []; this.conds = []; this.tween = null; }
+  clearAsync(): void {
+    this.cameraTransitionToken++;
+    this.waits = []; this.conds = []; this.tween = null;
+    this.restorePlayerCamera();
+    void this.ui.fade(false, 0);
+  }
 
   // ---------------------------------------------------------------- camera director
   camSet(pos: THREE.Vector3, look: THREE.Vector3, fov = 68): void {
@@ -245,7 +276,17 @@ export class Game {
     const p = this.eye();
     return { pos: p, look: p.clone().add(dir.multiplyScalar(5)), fov: 68 };
   }
-  camTo(pos: THREE.Vector3, look: THREE.Vector3 | (() => THREE.Vector3), dur: number, fov = 68, ease: (x: number) => number = easeInOut): Promise<void> {
+  async camTo(pos: THREE.Vector3, look: THREE.Vector3 | (() => THREE.Vector3), dur: number, fov = 68, ease: (x: number) => number = easeInOut): Promise<void> {
+    if (this.camMode !== 'cine' && this.phase !== 'TITLE') {
+      const token = ++this.cameraTransitionToken;
+      this.input.blockForTransition();
+      await this.ui.fade(true, 500);
+      if (token !== this.cameraTransitionToken) return;
+      const target = typeof look === 'function' ? look() : look;
+      this.camSet(pos, target, fov);
+      await this.ui.fade(false, 500);
+      return;
+    }
     const from = this.camNow();
     if (this.camMode !== 'cine') { this.camMode = 'cine'; this.cam.pos.copy(from.pos); this.cam.look.copy(from.look); this.cam.fov = from.fov; }
     return new Promise((resolve) => {
@@ -255,10 +296,23 @@ export class Game {
   }
   /** Ease the camera back to the player's eyes and hand control back to input. */
   async camToPlayer(dur = 1.4): Promise<void> {
-    const dir = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(this.player.pitch, this.player.yaw, 0, 'YXZ'));
-    const p = this.eye();
-    await this.camTo(p, p.clone().add(dir.multiplyScalar(5)), dur, 68);
+    const token = ++this.cameraTransitionToken;
+    this.input.blockForTransition();
+    if (this.camMode === 'cine') await this.ui.fade(true, 500);
+    if (token !== this.cameraTransitionToken) return;
+    this.restorePlayerCamera();
+    await this.ui.fade(false, 500);
+  }
+
+  private restorePlayerCamera(): void {
+    this.player.pitch = 0;
+    this.input.syncLook();
     this.camMode = 'player';
+    this.tween = null;
+    this.camera.position.copy(this.eye());
+    this.camera.rotation.set(0, this.player.yaw, 0, 'YXZ');
+    this.camera.fov = 68;
+    this.camera.updateProjectionMatrix();
   }
 
   // ---------------------------------------------------------------- interaction
@@ -289,6 +343,7 @@ export class Game {
   }
 
   interact(): void {
+    if (this.ui.fading) return;
     if (this.ui.isOpen('inspect-modal')) { this.ui.closeInspect(); return; }
     if (this.ui.modalOpen) return;
     const h = this.findHot();
@@ -308,9 +363,10 @@ export class Game {
   }
 
   private update(dt: number): void {
+    if (this.preparing) return;
     this.elapsed += dt;
     const t = this.elapsed;
-    const paused = this.ui.modalOpen;
+    const paused = this.ui.modalOpen || this.ui.fading;
     this.audio.setListenerYaw(this.player.yaw);
 
     // async timers (paused while a modal is open)

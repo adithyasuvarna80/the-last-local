@@ -25,6 +25,10 @@ export class AudioEngine {
   private heartTimer = 0;
   private files = new Map<string, Howl>();
   private trainLoop: Howl | null = null;
+  private titleMusic: Howl | null = null;
+  private titleMusicId: number | null = null;
+  private titleMusicStop: ReturnType<typeof setTimeout> | null = null;
+  private titleMix = false;
   private steps: Howl | null = null;
   started = false;
 
@@ -34,6 +38,9 @@ export class AudioEngine {
       return;
     }
     Howler.volume(settings.volume); // forces Howler to build its AudioContext + master gain
+    // Howler may rebuild its context when the first Howl enables auto-unlock.
+    // Create that Howl before retaining the context and master gain.
+    this.createSteps();
     this.ctx = (Howler.ctx as AudioContext) ?? null;
     if (!this.ctx) return;
     this.out = (Howler.masterGain as GainNode) ?? this.ctx.destination;
@@ -41,6 +48,9 @@ export class AudioEngine {
     void this.ctx.resume();
     this.noiseBuf = this.makeNoise(2, false);
     this.brownBuf = this.makeNoise(4, true);
+  }
+
+  private createSteps(): void {
     this.steps = new Howl({
       src: [`${import.meta.env.BASE_URL}audio/freesound_community-loud-footsteps-62038.mp3`],
       volume: 0.3,
@@ -48,8 +58,71 @@ export class AudioEngine {
     });
   }
 
+  async preload(): Promise<void> {
+    this.init();
+    if (!this.steps) this.createSteps();
+    const trainFile = 'arunangshubanerjee-indian-train-sound-from-vestibule-realistic-interior-noise-314562.mp3';
+    if (!this.trainLoop) this.trainLoop = this.playFile(trainFile, 0.3, true);
+    await Promise.all([this.steps, this.trainLoop].filter((sound): sound is Howl => !!sound).map(sound => new Promise<void>((resolve, reject) => {
+      if (sound.state() === 'loaded') { resolve(); return; }
+      const timer = setTimeout(() => failed(), 30000);
+      const cleanup = () => { clearTimeout(timer); sound.off('load', loaded); sound.off('loaderror', failed); };
+      const loaded = () => { cleanup(); resolve(); };
+      const failed = () => {
+        cleanup(); sound.unload();
+        if (sound === this.steps) this.steps = null;
+        if (sound === this.trainLoop) { this.trainLoop = null; this.files.delete(trainFile); }
+        reject(new Error('Could not load train audio. Check your connection and retry.'));
+      };
+      sound.once('load', loaded); sound.once('loaderror', failed);
+      if (sound.state() === 'unloaded') sound.load();
+    })));
+  }
+
   setVolume(v: number): void {
     Howler.volume(v);
+  }
+
+  startTitleMusic(): void {
+    this.init();
+    this.titleMix = true;
+    this.trainLoop?.volume(0.25);
+    if (this.titleMusicStop) clearTimeout(this.titleMusicStop);
+    this.titleMusicStop = null;
+    if (this.ctx?.state === 'suspended') {
+      void this.ctx.resume().then(() => {
+        if (this.titleMix) this.startTitleMusic();
+      }).catch(() => {});
+      return;
+    }
+    if (!this.titleMusic) {
+      this.titleMusic = new Howl({
+        src: [`${import.meta.env.BASE_URL}audio/Lavender.ogg`],
+        volume: 0,
+        loop: true,
+        onloaderror: () => { this.titleMusicId = null; },
+      });
+    }
+    if (this.titleMusicId === null) {
+      this.titleMusic.volume(0);
+      this.titleMusicId = this.titleMusic.play();
+    }
+    this.titleMusic.fade(this.titleMusic.volume(), 0.5, 2000, this.titleMusicId);
+  }
+
+  stopTitleMusic(): void {
+    this.titleMix = false;
+    this.trainLoop?.volume(0.3);
+    if (!this.titleMusic || this.titleMusicId === null) return;
+    if (this.titleMusicStop) clearTimeout(this.titleMusicStop);
+    const music = this.titleMusic;
+    const id = this.titleMusicId;
+    music.fade(music.volume(id) as number, 0, 1500, id);
+    this.titleMusicStop = setTimeout(() => {
+      music.stop(id);
+      if (this.titleMusicId === id) this.titleMusicId = null;
+      this.titleMusicStop = null;
+    }, 1500);
   }
 
   /** Optional: play a real recorded file from /public/audio (falls back silently if missing). */
@@ -255,7 +328,7 @@ export class AudioEngine {
     };
 
     if (mode === 'train') {
-      this.trainLoop = this.playFile('arunangshubanerjee-indian-train-sound-from-vestibule-realistic-interior-noise-314562.mp3', 0.3, true);
+      this.trainLoop = this.playFile('arunangshubanerjee-indian-train-sound-from-vestibule-realistic-interior-noise-314562.mp3', this.titleMix ? 0.25 : 0.3, true);
     } else if (mode === 'outdoor') {
       addNoise(true, 'lowpass', 400, 1.0);
       addNoise(false, 'bandpass', 700, 0.03, 1.2, { rate: 0.07, depth: 0.025, target: 'gain' }); // wind

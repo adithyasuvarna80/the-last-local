@@ -79,6 +79,17 @@ export const SCENE3_END: Line[] = [
   L('ROHAN', 'Oye Kabir, ruk! Akela mat ja — chal Aarav, pakadte hain usko!'),
 ];
 
+export const LEFT_BEHIND_WAIT: Line[] = [
+  L('KABIR', 'Ek baar bahar dekh toh sakte hain. Itni der yahin baithe rahenge?'),
+  L('AARAV', 'Nahi. Hum train mein hi rahenge.'),
+];
+export const LEFT_BEHIND_MISSING: Line[] = [
+  L('AARAV', 'Meera kahan hai? Woh isi seat par thi.'),
+  L('ROHAN', 'Meera? Kaun Meera?'),
+  L('SANA', 'Aarav, hum chaar hi toh aaye the.'),
+  L('KABIR', 'Mujhe us naam ka koi nahi pata.'),
+];
+
 // ---- Scene 4 — The Muddy Clearing and Arched Entrance
 export const SCENE4: Line[] = [
   L('ROHAN', 'Kabir! Mil gaya toh thappad padega. Bhai, yeh jagah kitni sunsaan hai.'),
