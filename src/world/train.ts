@@ -61,6 +61,7 @@ export class TrainEnv implements Env {
     const F = G.TRAIN;
     const paint = mats.trainPaint;
     const metal = new THREE.MeshStandardMaterial({ color: 0x6a7682, roughness: 0.4, metalness: 0.75 });
+    const darkSteel = new THREE.MeshStandardMaterial({ color: 0x202830, roughness: 0.5, metalness: 0.75 });
     const seatMat = new THREE.MeshStandardMaterial({ color: 0x174f9e, roughness: 0.52, metalness: 0.08 });
     const floorMat = withRepeat(mats.trainFloor, 1, 1);
 
@@ -102,6 +103,7 @@ export class TrainEnv implements Env {
         glass.rotation.y = x > 0 ? -Math.PI / 2 : Math.PI / 2; glass.position.set(x * 0.985, 1.55, (w.a0 + w.a1) / 2);
         g.add(glass);
       }
+    }
 
     // Facing bench pairs on each side, with a clear centre aisle.
     for (const side of [-1, 1]) {
@@ -288,6 +290,15 @@ export class TrainEnv implements Env {
     }
   }
 
+  private titlePresentation = false;
+  setTitlePresentation(on: boolean): void {
+    this.titlePresentation = on;
+    // Reuse the original interior and its animated straps for the title only.
+    this.proceduralInterior.visible = on || !this.blenderModel;
+    if (this.blenderModel) this.blenderModel.visible = !on;
+    this.tubes.forEach(tube => { tube.visible = !on; });
+  }
+
   setMoving(m: boolean): void { this.moving = m; }
   showRuin(visible: boolean, litWindow = false): void {
     this.ruin.visible = visible;
@@ -330,6 +341,7 @@ export class TrainEnv implements Env {
       case 'flicker': k = Math.sin(t * 31) > 0.55 || Math.sin(t * 13.7) > 0.93 ? 0.12 : 0.7; break;
       case 'off': k = 0; break;
     }
+    if (this.titlePresentation) k *= 0.4;
     if (!this.ceilingLightsEnabled) k = 0;
     // Keep the existing story multiplier; the occupied bay is the brightest pool.
     this.lights.forEach((l, i) => (l.intensity = (this.blenderModel ? [2.4, 5.5, 6.5, 3.2][i] : 5.5) * k));

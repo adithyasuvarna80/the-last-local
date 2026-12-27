@@ -51,16 +51,26 @@ export class Director {
     document.getElementById('btn-new-game')!.addEventListener('click', () => void this.newGame());
     document.getElementById('btn-continue')!.addEventListener('click', () => void this.continueGame());
     ui.onReplay(() => void this.newGame());
+    document.getElementById('btn-ending-title')!.addEventListener('click', () => this.toTitle());
     ui.onRestart = () => void this.newGame();
     ui.onToTitle = () => this.toTitle();
     ui.onFlashlightToggle = () => g.toggleFlashlight();
+    ui.onChoiceOpen = () => input.stopForChoice();
+    ui.onChoiceTick = () => g.audio.tone(1100, 650, 0.018, 'square', 0.012);
     input.onJournal = () => { if (this.playing) ui.toggleJournal(); };
     input.onEscape = () => ui.escape(this.playing);
     input.onSkip = () => this.dialogue.skip();
     input.onFirstGesture = () => {
       g.audio.init();
-      if (g.phase === 'TITLE') g.audio.setAmbience('train');
+      if (g.phase === 'TITLE' && !this.boarding) {
+        g.audio.setAmbience('train');
+        g.audio.startTitleMusic();
+      }
     };
+    // The title overlay intercepts clicks before they reach the game canvas.
+    document.getElementById('title-screen')!.addEventListener('pointerdown', () => {
+      if (g.phase === 'TITLE') input.onFirstGesture();
+    });
   }
 
   private get playing(): boolean { return this.g.phase !== 'TITLE' && this.g.phase !== 'ENDING'; }
@@ -113,9 +123,12 @@ export class Director {
     const g = this.g;
     g.phase = 'TITLE';
     g.enterEnv('train'); g.train.reset(); g.train.setMoving(true);
+    g.train.setTitlePresentation(true);
     g.placeCast({});
     g.ui.hideEnding(); g.ui.showTitle(); g.ui.setFlashButtonVisible(false);
+    g.audio.init();
     g.audio.setAmbience('train');
+    g.audio.startTitleMusic();
     g.ui.fade(false, 900);
     this.titleTimer = 0; this.titleRevealed = false;
     document.getElementById('title-heading')!.classList.remove('scratched');
@@ -124,6 +137,7 @@ export class Director {
   // ------------------------------------------------------------------ new / continue
   private beginPlay(): void {
     const g = this.g;
+    g.train.setTitlePresentation(false);
     g.audio.init();
     g.ui.hideTitle(); g.ui.hideEnding(); g.ui.showHud(true); g.ui.updateClueCount();
     g.ui.setBellBadge(false);
@@ -134,13 +148,30 @@ export class Director {
     g.train.reset(); g.ext.reset(); g.bld.reset(); g.phys.clearDynamics();
   }
 
+  private boarding = false;
   async newGame(): Promise<void> {
-    this.cancel();
+    if (this.boarding) return;
+    this.boarding = true;
+    const g = this.g;
+    g.audio.stopTitleMusic();
+    g.preparing = true;
+    try {
+      await g.ui.fade(true, 500);
+      this.cancel();
+      await g.ui.showBoarding();
+      await g.prepareNewGame();
+    } catch (error) {
+      console.error('Boarding failed', error);
+      this.boarding = false;
+      g.ui.loadingFailed(() => void this.newGame());
+      return;
+    }
     resetFlags(); clearCheckpoint();
     this.beginPlay();
     const w = this.guard();
     try {
-      await this.sceneTrain(w);
+      await this.sceneTrain(w, true);
+      if (g.phase === 'ENDING') return;
       await this.sceneExterior(w);
       await this.sceneEnterBuilding(w);
       await this.buildingAct(w);
@@ -150,6 +181,7 @@ export class Director {
   async continueGame(): Promise<void> {
     const cp = readSave().checkpoint;
     if (!cp) return this.newGame();
+    this.g.audio.stopTitleMusic();
     this.cancel();
     restoreFlags(cp.flags);
     this.beginPlay();
@@ -174,7 +206,7 @@ export class Director {
     return { ...this.g.train.seatPose(side, z, position), y: 0.1, pose: 'sit' };
   }
 
-  private async sceneTrain(w: ReturnType<Director['guard']>): Promise<void> {
+  private async sceneTrain(w: ReturnType<Director['guard']>, boarding = false): Promise<void> {
     const g = this.g;
     // ---- Scene 1 — The Night Journey
     g.phase = 'TRAIN_1';
@@ -190,6 +222,17 @@ export class Director {
     g.controlEnabled = true; g.followOn = false; g.sprintAllowed = false;
     this.setObj('SCENE 1 — THE NIGHT JOURNEY', 'Look at your friends and listen. You are Aarav, on the 11:00 PM Dahisar–Mira Road local.');
     this.gaze = {}; this.gazeOn = true;
+    if (boarding) {
+      try { await g.renderReadyFrame(); }
+      catch (error) {
+        this.boarding = false;
+        g.ui.loadingFailed(() => void this.newGame());
+        throw error;
+      }
+      g.ui.hideLoading();
+      g.preparing = false;
+      this.boarding = false;
+    }
     await w(g.ui.fade(false, 1200));
     const t0 = g.elapsed;
     await w(g.until(() => Object.values(this.gaze).filter((v) => (v ?? 0) > 0.7).length >= 2 || g.elapsed - t0 > 14));
@@ -228,18 +271,60 @@ export class Director {
 
     // ---- Scene 3 — The Decision
     const choice = await w(g.ui.choice('What should the group do?', [
-      { label: 'A. "Let\'s just wait."', sub: 'Sana agrees. Kabir argues they can at least look from a distance.' },
-      { label: 'B. "Let\'s take a closer look."', sub: 'Aarav leads. Rohan jokes. Sana objects — she grows more cautious.' },
-      { label: 'C. "Meera, tell us what you know."', sub: 'Press Meera. She avoids the question — but you earn her trust.' },
+      { label: 'A. "Let\'s just wait."' },
+      { label: 'B. "Let\'s take a closer look."' },
+      { label: 'C. "Meera, tell us what you know."' },
     ]));
     g.controlEnabled = false;
-    if (choice === 0) { flags.SANA_TRUST = true; await w(this.dialogue.play(S.SCENE3_A)); }
+    if (choice === 0) { await this.leftBehind(w); return; }
     else if (choice === 1) { await w(this.dialogue.play(S.SCENE3_B)); }
     else { flags.MEERA_TRUST = true; await w(this.dialogue.play(S.SCENE3_C)); }
     await w(this.dialogue.play(S.SCENE3_END));
     await w(g.wait(1.2));
     await w(g.ui.fade(true, 900));
     g.audio.startTicking(false);
+  }
+
+  private async leftBehind(w: ReturnType<Director['guard']>): Promise<void> {
+    const g = this.g;
+    g.input.releasePointer();
+    await w(this.dialogue.play(S.LEFT_BEHIND_WAIT));
+    await w(g.ui.fade(true, 700));
+    const timeCard = document.getElementById('story-time-card')!;
+    timeCard.textContent = 'One hour later';
+    timeCard.classList.remove('hidden');
+    await w(g.wait(2.1));
+    timeCard.classList.add('hidden');
+    g.train.setMoving(true);
+    g.train.flicker = 'steady';
+    g.train.showRuin(true, true);
+    g.train.triggerRuinFlash();
+    g.audio.setAmbience('train');
+    await w(g.camTo(v3(0.6, 1.5, 1.5), v3(15, 4, -3), 1.1, 60));
+    await w(g.ui.fade(false, 900));
+    await w(g.wait(2.2));
+    g.train.showRuin(false);
+    g.train.flicker = 'dim';
+    await w(g.wait(0.3));
+    g.train.flicker = 'steady';
+    g.cast.MEERA.root.visible = false;
+    const empty = g.train.seats.R[1];
+    await w(g.camTo(v3(0, 1.5, 1), v3(empty.x, 0.8, empty.z), 1.3, 56));
+    await w(this.dialogue.play(S.LEFT_BEHIND_MISSING));
+    await w(g.ui.inspect({ title: 'Birthday photograph', body: 'Aarav counts again. Five plates on the table. Four friends in the frame.', photo: 'birthday' }));
+    const phone = document.getElementById('story-phone')!;
+    phone.classList.remove('hidden');
+    g.audio.tone(720, 650, 0.35, 'sine', 0.08);
+    await w(g.wait(0.55));
+    g.audio.tone(920, 720, 0.35, 'sine', 0.08);
+    await w(g.wait(1.1));
+    await w(g.ui.fade(true, 350));
+    phone.classList.add('hidden');
+    g.phase = 'ENDING'; g.controlEnabled = false;
+    g.ui.showHud(false); g.input.releasePointer();
+    g.audio.setAmbience('silence');
+    g.ui.showLeftBehindEnding();
+    await w(g.ui.fade(false, 700));
   }
 
   // ------------------------------------------------------------------ Scene 4 — muddy clearing (cinematic) + control

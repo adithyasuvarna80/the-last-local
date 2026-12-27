@@ -27,6 +27,11 @@ export class Input {
   constructor(private canvas: HTMLCanvasElement) {
     window.addEventListener('keydown', (e) => {
       this.onFirstGesture();
+      const target = e.target as HTMLElement;
+      if (target.closest('#settings-modal, #loading, #title-buttons, #choice-modal')) {
+        if (e.code === 'Escape') this.onEscape();
+        return;
+      }
       if (e.code === 'Tab') e.preventDefault();
       if (e.repeat) { this.keys[e.code] = true; return; }
       this.keys[e.code] = true;
@@ -118,9 +123,28 @@ export class Input {
     return r;
   }
 
+  syncLook(): void {
+    this.dyaw = this.dpitch = 0;
+    this.dragging = false;
+    this.ignoreNextMove = true;
+  }
+
+  blockForTransition(): void {
+    this.keys = {};
+    this.touch = { up: false, down: false, left: false, right: false };
+    this.syncLook();
+  }
+
   releasePointer(): void {
     if (document.pointerLockElement) document.exitPointerLock();
     this.dragging = false;
+  }
+
+  stopForChoice(): void {
+    this.releasePointer();
+    this.keys = {};
+    this.dyaw = this.dpitch = 0;
+    this.touch = { up: false, down: false, left: false, right: false };
   }
 
   get move(): { f: number; r: number; sprint: boolean } {
