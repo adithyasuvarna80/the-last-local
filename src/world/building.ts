@@ -5,6 +5,7 @@
 //  Flight A (west)  y 0→3.8      x∈[-3.3,-0.5], z -7→-14      F2 platform + records room (west)
 //  Flight B (east)  y 3.8→7.6    x∈[0.5,3.3],   z -14→-7      F3 hall (south) + sealed room (east)
 import * as THREE from 'three';
+import { FourthFloor } from './fourth-floor';
 import type { Physics } from '../core/physics';
 import { G } from '../core/physics';
 import type { Materials } from '../core/textures';
@@ -42,6 +43,16 @@ export const POS = {
 
 export class BuildingEnv implements Env {
   group = new THREE.Group();
+  fourth: FourthFloor;
+  private hiddenBelow = new Map<THREE.Object3D, boolean>();
+  private belowRoof: THREE.Object3D[] | null = null;
+  cullBelowRoof(above: boolean): void {
+    this.belowRoof ??= this.group.children.filter(o => o !== this.fourth.group && !(o instanceof THREE.Light) && new THREE.Box3().setFromObject(o).max.y < 7.5);
+    if(above) { for(const o of this.belowRoof) { if(!this.hiddenBelow.has(o)) this.hiddenBelow.set(o,o.visible); o.visible=false; } }
+    else { for(const [o,v] of this.hiddenBelow) o.visible=v; this.hiddenBelow.clear(); }
+    for(const l of this.lamps) l.light.visible=!above || l.light.position.y > 8.8;
+    this.hemi.intensity=above?0.7:0.55;
+  }
   lamps: { light: THREE.PointLight; base: number; initialBase: number; flicker: number }[] = [];
   hemi: THREE.HemisphereLight;
   exitGlow: THREE.PointLight;
@@ -98,12 +109,13 @@ export class BuildingEnv implements Env {
     mkBox(g, 7.2, 0.3, 7.7, floor, -6.85, Y2 - 0.15, -16.65, { collide: col, tile: 2 });         // records room
     mkBox(g, 7.0, 0.3, 12.4, floor, 0, Y3 - 0.15, -0.8, { collide: col, tile: 2 });              // F3 hall
     mkBox(g, 7.9, 0.3, 9.8, floor, 7.15, Y3 - 0.15, -7.9, { collide: col, tile: 2 });            // sealed room
-    mkBox(g, 22.2, 0.4, 27.2, dark, 0.3, YT + 0.2, -7.6, { tile: 3, cast: false });              // roof
+    this.fourth = new FourthFloor(phys, mats);
+    g.add(this.fourth.group);
     mkBox(g, 7.4, 0.25, 8.0, dark, -6.85, Y3 + 0.12, -16.6, { tile: 3, cast: false });           // records ceiling
 
     // ---- outer walls ----------------------------------------------------
     wall(g, phys, B, plaster, 'x', 5.4, -3.7, 3.7, 0, YT, 0.4, [
-      { a0: -0.95, a1: 0.95, y0: 0, y1: 2.9 },
+      { a0: -1.45, a1: 1.55, y0: 0, y1: 3.3 },
       { a0: -2.7, a1: -0.9, y0: 8.8, y1: 10.5 }, { a0: 0.9, a1: 2.7, y0: 8.8, y1: 10.5 },
       { a0: -1.6, a1: 1.6, y0: 5.0, y1: 6.6 },
     ], 3);
@@ -146,12 +158,14 @@ export class BuildingEnv implements Env {
       -10.5 + Math.sin(slope) * (rampThick / 2),
       2.8, rampThick, rampLen, -slope, B,
     );
+    phys.addStairWedge(-3.3, -0.5, -7, -14, 0, Y2, B);
+    phys.addStairWedge(0.5, 3.3, -14, -7, Y2, Y3, B);
     // railings: invisible full-height colliders + visible rails
     const railMat = mats.rust;
     phys.addBox(-0.5, 2.8, -10.5, 0.1, 5.6, 7.0, B);                // A east side
     phys.addBox(0.5, Y2 + 2.8, -10.5, 0.1, 5.6, 7.0, B);            // B west side (above F2 level)
     phys.addBox(0.0, Y2 + 1.0, -14.0, 1.0, 2.0, 0.1, B);            // platform edge between flights
-    phys.addBox(-1.6, Y3 + 1.0, -7.0, 3.8, 2.0, 0.1, B);            // F3 north edge (trimmed slightly so Flight B exits cleanly)
+    phys.addBox(0, Y3 + 1.0, -7.0, 0.8, 2.0, 0.1, B);            // F3 north edge (trimmed slightly so Flight B exits cleanly)
     const rail = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => {
       const a = new THREE.Vector3(x0, y0, z0), b = new THREE.Vector3(x1, y1, z1);
       const len = a.distanceTo(b);
@@ -168,7 +182,7 @@ export class BuildingEnv implements Env {
     };
     rail(-0.5, 1.0, -7.0, -0.5, Y2 + 1.0, -14.0);
     rail(0.5, Y2 + 1.0, -14.0, 0.5, Y3 + 1.0, -7.0);
-    rail(-3.5, Y3 + 1.0, -7.0, 0.5, Y3 + 1.0, -7.0);
+    rail(-0.4, Y3 + 1.0, -7.0, 0.5, Y3 + 1.0, -7.0);
     rail(-0.5, Y2 + 1.0, -14.0, 0.5, Y2 + 1.0, -14.0);
 
     // ---- pilasters, beams, damage -----------------------------------------
@@ -180,10 +194,44 @@ export class BuildingEnv implements Env {
 
     // ---- doors ---------------------------------------------------------------
     const doorMat = withRepeat(mats.wood, 1, 1);
-    this.doorPivot.position.set(-0.95, 0, 5.4);
-    const leaf = new THREE.Mesh(new THREE.BoxGeometry(1.9, 2.8, 0.12), doorMat); leaf.position.set(0.95, 1.4, 0); leaf.castShadow = true; this.doorPivot.add(leaf);
+    this.doorPivot.position.set(-1.45, 0, 5.4);
+    const leaf = new THREE.Mesh(new THREE.BoxGeometry(1.45, 3.2, 0.14), doorMat); leaf.position.set(0.72, 1.6, 0); leaf.castShadow = true; this.doorPivot.add(leaf);
+    for (const y of [0.6, 1.6, 2.6]) {
+      const hinge = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.08, 0.2), mats.steel);
+      hinge.position.set(0.05, y, 0); this.doorPivot.add(hinge);
+    }
+    const rightLeaf = new THREE.Mesh(new THREE.BoxGeometry(1.45, 3.2, 0.14), doorMat);
+    rightLeaf.position.set(0.82, 1.6, 5.4); rightLeaf.rotation.y = -0.05; rightLeaf.castShadow = true; g.add(rightLeaf);
+    // Shallow plank relief follows each existing leaf, preserving its footprint and pivot.
+    const iron = new THREE.MeshStandardMaterial({ color: 0x282b2c, metalness: 0.75, roughness: 0.78 });
+    const plankGeo = new THREE.BoxGeometry(0.276, 3.16, 0.012);
+    const strapGeo = new THREE.BoxGeometry(0.52, 0.085, 0.025);
+    const handleGeo = new THREE.TorusGeometry(0.085, 0.014, 6, 12);
+    for (const panel of [leaf, rightLeaf]) {
+      for (const side of [-1, 1]) {
+        for (let i = 0; i < 5; i++) {
+          const plank = new THREE.Mesh(plankGeo, doorMat);
+          plank.position.set((i - 2) * 0.288, 0, side * (0.072 + (i % 2) * 0.003));
+          panel.add(plank);
+        }
+        for (const y of [-1.0, 0, 1.0]) {
+          const strap = new THREE.Mesh(strapGeo, iron);
+          strap.position.set(panel === leaf ? -0.44 : 0.44, y, side * 0.095);
+          panel.add(strap);
+        }
+        const handle = new THREE.Mesh(handleGeo, iron);
+        handle.position.set(panel === leaf ? 0.48 : -0.48, -0.1, side * 0.115);
+        panel.add(handle);
+      }
+    }
+    for (const x of [-1.58, 1.68]) {
+      const jamb = new THREE.Mesh(new THREE.BoxGeometry(0.22, 3.42, 0.28), doorMat);
+      jamb.position.set(x, 1.71, 5.4); g.add(jamb);
+    }
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(3.48, 0.22, 0.28), doorMat);
+    lintel.position.set(0.05, 3.31, 5.4); g.add(lintel);
     g.add(this.doorPivot); this.doorPivot.rotation.y = this.doorAngle;
-    phys.addBox(0, 1.5, 5.75, 2.2, 3.2, 0.3, B); // never lets the player leave through the doorway
+    phys.addBox(0.05, 1.6, 5.4, 3.0, 3.2, 0.16, B); // never lets the player leave through the doorway
     this.exitGlow = new THREE.PointLight(0x6f8fb8, 0, 10, 2); this.exitGlow.position.set(0, 1.8, 6.2); g.add(this.exitGlow);
     this.beacon = new THREE.PointLight(0xffd186, 0, 14, 1.6); this.beacon.position.set(0.2, 1.5, 4.0); g.add(this.beacon);
 
@@ -220,6 +268,28 @@ export class BuildingEnv implements Env {
     const bench = mkBox(g, 2.2, 0.08, 0.5, mats.wood, 1.2, 0.35, -5.0, { tile: 1 }); bench.rotation.z = 0.5; bench.position.y = 0.45;
     this.newsMesh = mkBox(g, 0.42, 0.02, 0.34, mats.paper, POS.newspaper.x, 0.03, POS.newspaper.z, { tile: 1, cast: false });
     this.newsMesh.rotation.y = 0.4;
+    // Earlier visitors: incidental traces only, never evidence or puzzle instructions.
+    const visitors = new THREE.Group(); visitors.name = 'earlier-visitors'; g.add(visitors);
+    const canvasBag = new THREE.MeshStandardMaterial({ color: 0x736854, roughness: 1 });
+    const bag = mkBox(visitors, 0.48, 0.28, 0.32, canvasBag, 2.65, 0.16, 2.6, { name: 'abandoned-canvas-bag' });
+    bag.rotation.y = -0.3;
+    const strap = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.025, 5, 12, Math.PI), canvasBag);
+    strap.position.set(2.65, 0.3, 2.6); visitors.add(strap);
+    const cups = new THREE.Group(); cups.name = 'old-tea-break'; cups.position.set(2.8, 0.04, -2.2);
+    for (let i = 0; i < 3; i++) {
+      const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.045, 0.13, 8, 1, true), mats.paper);
+      cup.position.set((i - 1) * 0.17, 0.065, i % 2 * 0.16);
+      if (i === 2) { cup.rotation.z = 1.4; cup.position.y = 0.03; }
+      cups.add(cup);
+    }
+    visitors.add(cups);
+    const scuffs = new THREE.MeshStandardMaterial({ color: 0x504538, roughness: 1, transparent: true, opacity: 0.55, depthWrite: false });
+    const tracks = new THREE.Group(); tracks.name = 'dried-visitor-footprints'; visitors.add(tracks);
+    for (let i = 0; i < 6; i++) {
+      const print = new THREE.Mesh(new THREE.CircleGeometry(0.13, 10), scuffs);
+      print.rotation.x = -Math.PI / 2; print.scale.set(0.65, 1.5, 1);
+      print.position.set(0.7 + (i % 2) * 0.27, 0.018, 3.8 - i * 0.48); tracks.add(print);
+    }
     // debris
     const deb = new THREE.InstancedMesh(new THREE.BoxGeometry(0.3, 0.15, 0.2), mats.brick, 70);
     const m4 = new THREE.Matrix4();
@@ -237,6 +307,7 @@ export class BuildingEnv implements Env {
       this.lamps.push({ light: l, base: intensity, initialBase: intensity, flicker });
       return l;
     };
+    hang(0, 3.3, 3.8, 0xb8d9c4, 18, 0.2); // entrance remains readable from inside
     hang(0, 3.3, -1.5, 0xb8d9c4, 26, 1);      // hall front
     hang(0, 3.3, -11.5, 0xa9c4b6, 14, 0.4);   // hall back
     hang(0, Y2 + 3.0, -17.0, 0x9fb8c9, 14, 0.3); // F2 landing
@@ -331,13 +402,21 @@ export class BuildingEnv implements Env {
 
     // ---- the unseen ----------------------------------------------------------------------
     this.watchman = createWatchman(); g.add(this.watchman);
-    this.shadowFigure = createWatchman(); this.shadowFigure.scale.setScalar(0.74); g.add(this.shadowFigure);
+    this.shadowFigure = createWatchman(); g.add(this.shadowFigure);
 
     // ---- dust motes + drips -------------------------------------------------------------------
     const dg = new THREE.BufferGeometry(); const dp: number[] = [];
     for (let i = 0; i < 380; i++) dp.push((r() - 0.5) * 6.4, r() * 9, 5 - r() * 25);
     dg.setAttribute('position', new THREE.Float32BufferAttribute(dp, 3));
-    this.dust = new THREE.Points(dg, new THREE.PointsMaterial({ color: 0xb8c4cc, size: 0.025, transparent: true, opacity: 0.55, depthWrite: false }));
+    const dustCanvas = document.createElement('canvas'); dustCanvas.width = dustCanvas.height = 32;
+    const dustCtx = dustCanvas.getContext('2d')!;
+    const dustGradient = dustCtx.createRadialGradient(16, 16, 0, 16, 16, 16);
+    dustGradient.addColorStop(0, 'rgba(255,255,255,0.7)');
+    dustGradient.addColorStop(0.35, 'rgba(255,255,255,0.35)');
+    dustGradient.addColorStop(1, 'rgba(255,255,255,0)');
+    dustCtx.fillStyle = dustGradient; dustCtx.fillRect(0, 0, 32, 32);
+    const dustMap = new THREE.CanvasTexture(dustCanvas); dustMap.colorSpace = THREE.SRGBColorSpace;
+    this.dust = new THREE.Points(dg, new THREE.PointsMaterial({ map: dustMap, color: 0x9ba5ab, size: 0.035, transparent: true, opacity: 0.2, depthWrite: false }));
     g.add(this.dust);
     for (const [x, z] of [[-1.5, -3.5], [2.2, -9], [-2.4, -13]]) {
       const m = new THREE.Mesh(new THREE.SphereGeometry(0.025, 6, 6), new THREE.MeshBasicMaterial({ color: 0x8fb0c8 }));
@@ -410,7 +489,7 @@ export class BuildingEnv implements Env {
     // doors
     this.doorAngle += (this.doorTarget - this.doorAngle) * Math.min(1, dt * (this.slamming ? 14 : 1.5));
     this.doorPivot.rotation.y = this.doorAngle;
-    if (this.slamming && this.doorAngle < 0.03) { this.slamming = false; this.onSlam(); }
+    if (this.slamming && this.doorAngle < 0.03) { this.slamming = false; this.doorAngle = 0; this.doorPivot.rotation.y = 0; this.onSlam(); }
     this.sealedAngle += (this.sealedTarget - this.sealedAngle) * Math.min(1, dt * 2.2);
     this.sealedPivot.rotation.y = -this.sealedAngle;
     // props
@@ -475,11 +554,12 @@ export class BuildingEnv implements Env {
     if (f.clothLifted) { this.clothMesh.visible = false; }
     if (f.hasBell) this.takeBell();
     if (f.sealedUnlocked) { this.unlockSealed(); this.sealedAngle = 1.5; }
-    this.doorAngle = 0; this.doorTarget = 0; // entrance already slammed shut by this point
+    this.doorAngle = 0; this.doorTarget = 0; this.doorPivot.rotation.y = 0; // entrance already slammed shut by this point
   }
 
   reset(): void {
-    this.doorAngle = 1.0; this.doorTarget = 1.0; this.slamming = false;
+    this.cullBelowRoof(false); this.fourth.reset();
+    this.doorAngle = 1.0; this.doorTarget = 1.0; this.slamming = false; this.doorPivot.rotation.y = 1.0;
     this.sealedAngle = 0; this.sealedTarget = 0;
     if (!this.sealedCollider) this.sealedCollider = this.phys.addBox(3.5, Y3 + 1.4, -4.7, 0.3, 2.8, 2.3, G.BLDG);
     this.chairAnim = 0; this.chairMesh.position.set(-9.1, Y2, -17.5); this.chairMesh.rotation.y = 1.9;

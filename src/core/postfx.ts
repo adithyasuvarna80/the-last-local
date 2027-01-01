@@ -18,6 +18,7 @@ const GradeShader = {
     uMemory: { value: 0 },    // 0..1 – sepia/blue memory tint
     uGlitch: { value: 0 },    // 0..1 – horizontal tearing
     uDawn: { value: 0 },      // 0..1 – warm lift for the good ending
+    uUpper: { value: 0 },
     uAspect: { value: 1 },
   },
   vertexShader: /* glsl */ `
@@ -26,7 +27,7 @@ const GradeShader = {
   `,
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
-    uniform float uTime, uGrain, uVignette, uFear, uMemory, uGlitch, uDawn, uAspect;
+    uniform float uTime, uGrain, uVignette, uFear, uMemory, uGlitch, uDawn, uAspect, uUpper;
     varying vec2 vUv;
 
     float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -52,6 +53,8 @@ const GradeShader = {
       vec3 cool = vec3(0.92, 1.0, 1.04);
       col = mix(vec3(luma), col, 1.0 - uFear * 0.45) * mix(vec3(1.0), cool, 0.55);
       col = pow(max(col, 0.0), vec3(1.06));
+
+      col *= mix(vec3(1.0), vec3(0.78, 0.88, 1.0), uUpper);
 
       // memory tint (blue-sepia)
       vec3 sepia = vec3(luma) * vec3(1.05, 0.95, 0.82) + vec3(0.0, 0.015, 0.04);
@@ -87,7 +90,7 @@ export class PostFX {
     const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 0 });
     this.composer = new EffectComposer(renderer, rt);
     this.composer.addPass(new RenderPass(scene, camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.32, 0.7, 0.82);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.32, 0.7, 2.0);
     this.composer.addPass(this.bloom);
     this.grade = new ShaderPass(GradeShader);
     this.composer.addPass(this.grade);
@@ -95,6 +98,11 @@ export class PostFX {
   }
 
   get u() { return this.grade.uniforms as typeof GradeShader.uniforms; }
+
+  addScareLayer(scene: THREE.Scene, camera: THREE.Camera): RenderPass {
+    const pass = new RenderPass(scene, camera); pass.clear = false; pass.clearDepth = true; pass.enabled = false;
+    this.composer.insertPass(pass, 1); return pass;
+  }
 
   setQuality(q: Quality): void {
     this.quality = q;
@@ -114,7 +122,7 @@ export class PostFX {
   private updateBloom(): void {
     this.bloom.enabled = this.quality !== 'low' && (!this.trainScene || this.trainBloomEnabled);
     this.bloom.strength = this.trainScene ? 0.08 : this.quality === 'high' ? 0.4 : 0.3;
-    this.bloom.threshold = this.trainScene ? 1.3 : 0.82;
+    this.bloom.threshold = this.trainScene ? 1.3 : 2.0;
     this.bloom.radius = this.trainScene ? 0 : 0.7;
   }
 

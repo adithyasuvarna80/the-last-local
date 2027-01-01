@@ -1,4 +1,6 @@
 import { initTitleAtmosphere } from './title-atmosphere';
+import { ObjectInspection, documentArt, type InspectionKind } from './object-inspection';
+import type * as THREE from 'three';
 // DOM UI layer: HUD, subtitles, prompts, choices, inspect cards, clock puzzle, journal, settings, endings.
 import { flags, settings, saveSettings, readSave, type ClueId, type OptionalId } from './state';
 
@@ -24,6 +26,7 @@ export interface InspectOptions {
   title: string;
   body: string;
   photo?: boolean | 'birthday';
+  kind?: InspectionKind;
   /** called when the reverse side is shown (returns replacement body text) */
   onFlip?: () => string;
 }
@@ -49,8 +52,11 @@ export class UI {
   private clockState = { h: 10, m: 0 };
   private clockResolve: ((r: { ring: boolean } | null) => void) | null = null;
   private inspectResolve: (() => void) | null = null;
-  private photoFlipped = false;
-  private currentInspect: InspectOptions | null = null;
+  private objectInspection: ObjectInspection | null = null;
+  private photoFront: HTMLCanvasElement | null = null;
+  onInspectOpen: () => void = () => {};
+  onInspectClose: (restore: boolean) => void = () => {};
+  makePhotograph: (renderer: THREE.WebGLRenderer) => HTMLCanvasElement = () => document.createElement('canvas');
 
   onRestart: () => void = () => { };
   onToTitle: () => void = () => { };
@@ -75,8 +81,23 @@ export class UI {
     $('btn-to-title').addEventListener('click', () => { this.closeModal('settings-modal'); this.onToTitle(); });
     $('btn-title-settings').addEventListener('click', () => this.toggleSettings());
 
-    $('btn-flip-photo').addEventListener('click', () => this.flipPhoto());
-    $('btn-close-inspect').addEventListener('click', () => this.closeInspect());
+    $('inspect-put-down').addEventListener('click', () => this.closeInspect());
+    $('inspect-read').addEventListener('click', () => this.toggleRead());
+    window.addEventListener('keydown', e => {
+      if (!this.isOpen('inspect-modal')) return;
+      if ((e.code === 'Enter' || e.code === 'Space') && (e.target as HTMLElement).tagName === 'BUTTON') return;
+      if ((e.target as HTMLElement).closest('#inspect-read-view') && ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', 'Space'].includes(e.code)) return;
+      // Consume inspection keys before gameplay input can reopen menus or move the player.
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!e.repeat && (e.code === 'KeyE' || e.code === 'Escape')) this.closeInspect();
+      else if (!e.repeat && e.code === 'KeyR') this.toggleRead();
+      else if (e.code === 'Tab') {
+        const buttons = Array.from($('inspect-modal').querySelectorAll<HTMLButtonElement>('button')).filter(b => b.getClientRects().length);
+        const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+        buttons[(index + (e.shiftKey ? buttons.length - 1 : 1)) % buttons.length]?.focus();
+      }
+    }, true);
 
     $('btn-hr-minus').addEventListener('click', () => this.stepClock(-1, 0));
     $('btn-hr-plus').addEventListener('click', () => this.stepClock(1, 0));
@@ -142,7 +163,7 @@ export class UI {
     if (id === 'settings-modal') this.settingsReturnFocus?.focus();
   }
   isOpen(id: string): boolean { return this.openModals.has(id); }
-  closeAllModals(): void { for (const id of [...this.openModals]) this.closeModal(id); }
+  closeAllModals(): void { if (this.isOpen('inspect-modal')) this.closeInspect(false); for (const id of [...this.openModals]) this.closeModal(id); }
 
   // ---------- screens ----------
   showLoading(text: string, pct: number): void {
@@ -306,33 +327,53 @@ export class UI {
 
   // ---------- inspect ----------
   inspect(opts: InspectOptions): Promise<void> {
+    if (this.isOpen('inspect-modal')) return Promise.resolve();
     return new Promise((resolve) => {
-      this.currentInspect = opts;
-      this.photoFlipped = false;
-      $('inspect-title').textContent = opts.title;
-      $('inspect-body').textContent = opts.body;
-      const cv = $<HTMLCanvasElement>('photo-canvas');
-      const flip = $('btn-flip-photo');
-      if (opts.photo) {
-        cv.style.display = 'block';
-        if (opts.photo === 'birthday') drawBirthdayPhoto(cv);
-        else drawPhoto(cv, false);
-        flip.style.display = opts.photo === 'birthday' ? 'none' : 'inline-block';
-        flip.textContent = 'Flip photograph';
-      } else { cv.style.display = 'none'; flip.style.display = 'none'; }
+      this.onInspectOpen();
       this.inspectResolve = resolve;
       this.openModal('inspect-modal');
+      document.body.classList.add('inspecting-object');
+      $('inspect-modal').classList.add('object-inspection');
+      $('inspect-modal').classList.remove('reading');
+      $('inspect-read').classList.toggle('hidden', !!opts.photo);
+      $('inspect-read').textContent = 'Read [R]';
+      $('inspect-read').setAttribute('aria-expanded', 'false');
+      $('inspect-read-title').textContent = opts.title;
+      $('inspect-read-body').textContent = opts.body;
+      $('inspect-object-title').textContent = opts.title;
+      $('inspect-object-caption').textContent = opts.photo ? opts.body : 'Turn it in the light, or read the transcript.';
+      this.objectInspection ??= new ObjectInspection($<HTMLCanvasElement>('inspect-stage'));
+      if (opts.photo) {
+        const front = document.createElement('canvas'), back = document.createElement('canvas');
+        front.width = back.width = 480; front.height = back.height = 260;
+        if (opts.photo === 'birthday') drawBirthdayPhoto(front);
+        else this.photoFront ??= this.makePhotograph(this.objectInspection.renderer);
+        drawPhoto(back, true);
+        this.objectInspection.open(opts.photo === 'birthday' ? front : this.photoFront!, opts.photo === 'birthday' ? documentArt('', '', 'photo', true) : back, () => {
+          if (opts.onFlip) $('inspect-object-caption').textContent = opts.onFlip();
+        });
+      } else {
+        const kind = opts.kind ?? 'note';
+        this.objectInspection.open(documentArt(opts.title, opts.body, kind), documentArt(opts.title, opts.body, kind, true), () => {}, kind);
+      }
+      $('inspect-put-down').focus({ preventScroll: true });
     });
   }
-  private flipPhoto(): void {
-    this.photoFlipped = !this.photoFlipped;
-    drawPhoto($<HTMLCanvasElement>('photo-canvas'), this.photoFlipped);
-    $('btn-flip-photo').textContent = this.photoFlipped ? 'Turn it back over' : 'Flip photograph';
-    if (this.photoFlipped && this.currentInspect?.onFlip) $('inspect-body').textContent = this.currentInspect.onFlip();
+  renderInspection(dt: number): void { if (!$('inspect-modal').classList.contains('reading')) this.objectInspection?.render(dt); }
+  private toggleRead(): void {
+    if ($('inspect-read').classList.contains('hidden')) return;
+    const reading = $('inspect-modal').classList.toggle('reading');
+    $('inspect-read').textContent = reading ? 'Object [R]' : 'Read [R]';
+    $('inspect-read').setAttribute('aria-expanded', String(reading));
+    if (reading) $('inspect-read-view').focus({ preventScroll: true });
+    else $('inspect-read').focus({ preventScroll: true });
   }
-  closeInspect(): void {
+  closeInspect(restore = true): void {
     if (!this.isOpen('inspect-modal')) return;
+    this.objectInspection?.close();
+    document.body.classList.remove('inspecting-object'); $('inspect-modal').classList.remove('object-inspection');
     this.closeModal('inspect-modal');
+    this.onInspectClose(restore);
     const r = this.inspectResolve; this.inspectResolve = null; r?.();
   }
 

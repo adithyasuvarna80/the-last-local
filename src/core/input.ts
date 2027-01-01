@@ -4,6 +4,7 @@ import { settings } from './state';
 export class Input {
   keys: Record<string, boolean> = {};
   enabled = false;
+  blocked: () => boolean = () => false;
   touch = { up: false, down: false, left: false, right: false };
   private dyaw = 0;
   private dpitch = 0;
@@ -27,7 +28,9 @@ export class Input {
   constructor(private canvas: HTMLCanvasElement) {
     window.addEventListener('keydown', (e) => {
       this.onFirstGesture();
+      if (this.blocked()) { e.preventDefault(); return; }
       const target = e.target as HTMLElement;
+      if (target.closest('#inspect-modal')) return;
       if (target.closest('#settings-modal, #loading, #title-buttons, #choice-modal')) {
         if (e.code === 'Escape') this.onEscape();
         return;
@@ -111,9 +114,9 @@ export class Input {
       el.addEventListener('pointercancel', off);
     };
     hold('t-up', 'up'); hold('t-down', 'down'); hold('t-left', 'left'); hold('t-right', 'right');
-    document.getElementById('t-interact')!.addEventListener('click', () => this.onInteract());
-    document.getElementById('t-flash')!.addEventListener('click', () => this.onFlashlight());
-    document.getElementById('t-journal')!.addEventListener('click', () => this.onJournal());
+    document.getElementById('t-interact')!.addEventListener('click', () => { if (!this.blocked()) this.onInteract(); });
+    document.getElementById('t-flash')!.addEventListener('click', () => { if (!this.blocked()) this.onFlashlight(); });
+    document.getElementById('t-journal')!.addEventListener('click', () => { if (!this.blocked()) this.onJournal(); });
     if ('ontouchstart' in window && window.matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch');
   }
 

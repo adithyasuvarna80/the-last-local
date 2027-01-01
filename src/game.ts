@@ -1,10 +1,12 @@
 // Game runtime: renderer, environments, player controller, followers, camera director, interaction,
 // effects and the per-frame loop. Story logic lives in story/director.ts.
 import * as THREE from 'three';
+import { WatchmanScare } from './world/watchman-scare';
 import { AudioEngine, cancelSpeech } from './core/audio';
 import { Input } from './core/input';
 import { Physics, G, EYE_HEIGHT, type Group } from './core/physics';
 import { PostFX } from './core/postfx';
+import { photograph } from './core/object-inspection';
 import { flags, progress, settings, type Phase } from './core/state';
 import { buildMaterials, buildNightEnvMap, type Materials } from './core/textures';
 import { lightCone } from './world/util';
@@ -42,9 +44,21 @@ export class Game {
   ext!: ExteriorEnv;
   bld!: BuildingEnv;
   cast!: Record<CharName, Character>;
+  watchmanScare = new WatchmanScare();
   flashlight: THREE.SpotLight;
   private flashTarget = new THREE.Object3D();
   private flashCone: THREE.Mesh;
+  private torchDistance = 2.5;
+  private torchProbeTime = 0;
+  private torchRay = new THREE.Raycaster();
+  private torchOrigin = new THREE.Vector3();
+  private torchForward = new THREE.Vector3();
+  private torchRight = new THREE.Vector3();
+  private torchUp = new THREE.Vector3();
+  private torchDirection = new THREE.Vector3();
+  private torchCandidates: THREE.Object3D[] = [];
+  private torchHits: THREE.Intersection[] = [];
+  private readonly torchSamples = [[0, 0], [0.55, 0], [-0.55, 0], [0, 0.55], [0, -0.55]];
 
   phase: Phase = 'TITLE';
   env: EnvName = 'train';
@@ -97,7 +111,7 @@ export class Game {
     this.input = new Input(canvas);
 
     this.scene.add(this.camera);
-    this.flashlight = new THREE.SpotLight(0xfff0d8, 0, 28, 0.42, 0.65, 1.5);
+    this.flashlight = new THREE.SpotLight(0xfff0d8, 0, 28, 0.42, 0.4, 2);
     this.flashlight.position.set(0.18, -0.16, -0.05);
     this.flashTarget.position.set(0, -0.05, -6);
     this.flashCone = lightCone(0.08, 1.35, 6.2, 0xfff0d8, 0.032);
@@ -133,6 +147,7 @@ export class Game {
     this.scene.environmentIntensity = 0.45;
     this.applyQuality();
     this.resize();
+    await this.watchmanScare.preload(this);
     this.enterEnv('train');
     document.getElementById('train-dev-settings')!.classList.toggle('hidden', !import.meta.env.DEV);
     const bloomToggle = document.getElementById('set-train-bloom') as HTMLInputElement;
@@ -146,9 +161,27 @@ export class Game {
       toggle.checked = !toggle.checked;
       toggle.dispatchEvent(new Event('change'));
     });
+    this.input.blocked = () => this.watchmanScare.locked;
+    window.addEventListener('keydown', e => {
+      if (import.meta.env.DEV && e.code === 'F7' && !e.repeat && !this.ui.modalOpen && this.env === 'bld' && !this.watchmanScare.locked) {
+        e.preventDefault(); this.watchmanScare.debugReplay(this);
+      }
+    });
     this.input.onInteract = () => this.interact();
     this.input.onFlashlight = () => this.toggleFlashlight();
     this.input.canLook = () => this.controlEnabled && !this.ui.modalOpen && !this.ui.fading;
+    this.ui.makePhotograph = renderer => photograph(renderer, this.ext.group, this.cast);
+    this.ui.onInspectOpen = () => {
+      this.input.blockForTransition();
+      document.exitPointerLock();
+      this.player.speed = 0; this.audio.stopSteps(); this.audio.paper();
+    };
+    this.ui.onInspectClose = restore => {
+      this.input.blockForTransition();
+      if (restore && this.controlEnabled && this.camMode === 'player' && !this.ui.modalOpen && !document.body.classList.contains('touch')) {
+        try { void this.canvas.requestPointerLock()?.catch(() => {}); } catch { /* A canvas click can retry when the browser denies lock. */ }
+      }
+    };
     this.ui.onQuality = () => this.applyQuality();
     this.ui.onVolume = (v) => this.audio.setVolume(v);
     progress('Ready', 1);
@@ -159,6 +192,7 @@ export class Game {
   async prepareNewGame(): Promise<void> {
     // Models and generated textures are already awaited by init; reuse them.
     await this.audio.preload();
+    await this.watchmanScare.preload(this);
     const textures = new Set<THREE.Texture>();
     this.scene.traverse(object => {
       if (!(object instanceof THREE.Mesh)) return;
@@ -364,17 +398,20 @@ export class Game {
 
   private update(dt: number): void {
     if (this.preparing) return;
+    if (this.ui.isOpen('inspect-modal')) { this.ui.renderInspection(dt); return; }
     this.elapsed += dt;
     const t = this.elapsed;
     const paused = this.ui.modalOpen || this.ui.fading;
-    this.audio.setListenerYaw(this.player.yaw);
+    this.audio.setListenerYaw(Math.atan2(this.camera.matrixWorld.elements[8], this.camera.matrixWorld.elements[10]));
+    this.audio.setListenerPosition(this.camera.position.x, this.camera.position.y, this.camera.position.z);
+    this.audio.setGroundFloor(this.env === 'bld' && this.player.feet.y < 1);
 
     // async timers (paused while a modal is open)
     if (!paused) {
       for (const w of [...this.waits]) { w.t -= dt; if (w.t <= 0) { this.waits.splice(this.waits.indexOf(w), 1); w.resolve(); } }
     }
     for (const c of [...this.conds]) if (c.fn()) { this.conds.splice(this.conds.indexOf(c), 1); c.resolve(); }
-    this.onUpdate(paused ? 0 : dt);
+    if (!this.watchmanScare.busy) this.onUpdate(paused ? 0 : dt);
 
     // ---- player movement
     const look = this.input.consumeLook();
@@ -408,7 +445,7 @@ export class Game {
       } else { this.audio.stopSteps(); this.player.stepT = 0; }
     } else {
       this.audio.stopSteps(); this.player.stepT = 0;
-      this.player.speed = 0; this.phys.movePlayer(this.player.feet, 0, 0, dt);
+      this.player.speed = 0; if (!this.watchmanScare.locked) this.phys.movePlayer(this.player.feet, 0, 0, dt);
     }
     this.phys.step(dt);
 
@@ -432,6 +469,20 @@ export class Game {
 
     // ---- title camera / cinematic camera / player camera
     this.updateCamera(dt, t);
+    this.watchmanScare.update(paused ? 0 : dt, this, !paused && this.env === 'bld');
+    const upper = this.env === 'bld' && this.player.feet.y > 8.8;
+    if (this.env === 'bld') {
+      const mix = THREE.MathUtils.smoothstep(this.player.feet.y, 8.8, 11.6);
+      const fog = this.scene.fog as THREE.FogExp2;
+      fog.color.setHex(FOG.bld.color).lerp(new THREE.Color(0x101923), mix);
+      fog.density = 0.026 - mix * 0.008;
+      (this.scene.background as THREE.Color).copy(fog.color);
+      this.bld.fourth.update(paused ? 0 : dt,t,this.camera,this.player.feet,settings.reducedFlashing,settings.cameraShake,!paused && this.camMode === 'player');
+      this.bld.cullBelowRoof(this.player.feet.y > 11.7);
+    }
+    this.fx.u.uUpper.value = upper ? THREE.MathUtils.smoothstep(this.player.feet.y,8.8,11.6) : 0;
+    const edge = upper && this.player.feet.y > 11.6 && (this.player.feet.x < -9.8 || this.player.feet.x > 10.4 || this.player.feet.z < -20.1 || this.player.feet.z > 4.9);
+    this.audio.setUpperFloor(upper,edge);
 
     // ---- interaction prompt
     this.currentHot = this.findHot();
@@ -458,14 +509,53 @@ export class Game {
     this.audio.update(dt, paused);
 
     // flashlight
-    const fl = this.flashOn && this.camMode === 'player' ? 260 : 0;
+    const torchActive = this.flashOn && this.camMode === 'player';
+    this.torchProbeTime -= dt;
+    if (torchActive && this.torchProbeTime <= 0) {
+      this.torchProbeTime = 0.1;
+      this.sampleTorchDistance();
+    }
+    const base = upper ? 65 : 18;
+    const proximity = Math.min(1, Math.max(this.torchDistance, 0.4) / 2.5);
+    const fl = torchActive ? base * proximity * proximity : 0;
     this.flashlight.castShadow = settings.quality !== 'low' && fl > 0;
-    this.flashlight.intensity += (fl - this.flashlight.intensity) * Math.min(1, dt * 25);
+    const response = fl < this.flashlight.intensity ? 35 : 5;
+    this.flashlight.intensity += (fl - this.flashlight.intensity) * (1 - Math.exp(-dt * response));
     if (this.flashOn && !settings.reducedFlashing && this.fear > 0.5 && Math.random() < 0.02) this.flashlight.intensity *= 0.2;
-    this.flashCone.visible = this.flashlight.intensity > 2;
-    if (this.flashCone.visible) (this.flashCone.material as THREE.MeshBasicMaterial).opacity = (this.flashlight.intensity / 260) * 0.032;
+    const beamFade = THREE.MathUtils.smoothstep(this.torchDistance, 0.6, 2.5);
+    this.flashCone.visible = torchActive && beamFade > 0.01;
+    (this.flashCone.material as THREE.MeshBasicMaterial).opacity = (this.flashlight.intensity / base) * 0.002 * beamFade;
 
     this.fx.render(dt, t);
+  }
+
+  private sampleTorchDistance(): void {
+    this.scene.updateMatrixWorld(true);
+    this.flashlight.getWorldPosition(this.torchOrigin);
+    this.flashTarget.getWorldPosition(this.torchForward).sub(this.torchOrigin).normalize();
+    this.torchUp.set(0, 1, 0).applyQuaternion(this.camera.quaternion);
+    this.torchRight.crossVectors(this.torchForward, this.torchUp).normalize();
+    this.torchUp.crossVectors(this.torchRight, this.torchForward).normalize();
+    this.torchCandidates.length = 0;
+    // Visible world geometry and characters, excluding additive beams and particles.
+    this.scene.traverseVisible(o => {
+      if (!(o instanceof THREE.Mesh) || o === this.flashCone) return;
+      const materials = Array.isArray(o.material) ? o.material : [o.material];
+      if (!materials.some(m => m.visible && m.depthWrite && (!m.transparent || m.opacity > 0.5))) return;
+      if (o instanceof THREE.SkinnedMesh) o.computeBoundingSphere();
+      this.torchCandidates.push(o);
+    });
+    this.torchDistance = 2.5;
+    // Farther surfaces all use base intensity, so only intersect the dimming range.
+    this.torchRay.far = 2.5;
+    const spread = Math.tan(this.flashlight.angle);
+    for (const [x, y] of this.torchSamples) {
+      this.torchDirection.copy(this.torchForward).addScaledVector(this.torchRight, x * spread).addScaledVector(this.torchUp, y * spread).normalize();
+      this.torchRay.set(this.torchOrigin, this.torchDirection);
+      this.torchHits.length = 0;
+      this.torchRay.intersectObjects(this.torchCandidates, false, this.torchHits);
+      if (this.torchHits.length) this.torchDistance = Math.min(this.torchDistance, this.torchHits[0].distance);
+    }
   }
 
   private updateCamera(dt: number, t: number): void {

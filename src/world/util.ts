@@ -63,15 +63,18 @@ export function wall(
     const [cx, cz, w, d] = axis === 'z' ? [c, mid, thick, len] : [mid, c, len, thick];
     out.push(mkBox(parent, w, hh, d, mat, cx, vy, cz, { collide: { phys, group }, tile }));
   };
-  const ops = [...openings].sort((p, q) => p.a0 - q.a0);
-  let cur = a0;
-  for (const o of ops) {
-    add(cur, o.a0, y0, y1);
-    add(o.a0, o.a1, y0, o.y0);
-    add(o.a0, o.a1, o.y1, y1);
-    cur = o.a1;
+  // Subtract the union of openings, including vertically stacked windows/doors.
+  const ops = openings.filter(o => o.a1 > a0 && o.a0 < a1 && o.y1 > y0 && o.y0 < y1);
+  const cuts = [...new Set([a0, a1, ...ops.flatMap(o => [Math.max(a0, o.a0), Math.min(a1, o.a1)])])].sort((a, b) => a - b);
+  for (let i = 0; i < cuts.length - 1; i++) {
+    const left = cuts[i], right = cuts[i + 1];
+    let bottom = y0;
+    for (const o of ops.filter(o => o.a0 < right && o.a1 > left).sort((a, b) => a.y0 - b.y0)) {
+      add(left, right, bottom, Math.max(y0, o.y0));
+      bottom = Math.max(bottom, Math.min(y1, o.y1));
+    }
+    add(left, right, bottom, y1);
   }
-  add(cur, a1, y0, y1);
   return out;
 }
 
