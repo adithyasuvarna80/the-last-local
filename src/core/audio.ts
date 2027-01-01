@@ -3,6 +3,7 @@
 // (see AudioEngine.playFile and public/audio/README.md) without touching the rest of the game.
 import { Howl, Howler } from 'howler';
 import { settings } from './state';
+import { rng } from '../world/util';
 
 export type AmbienceMode = 'none' | 'train' | 'outdoor' | 'building' | 'silence' | 'dawn';
 
@@ -14,10 +15,136 @@ interface AmbienceLayer {
 export class AudioEngine {
   ctx: AudioContext | null = null;
   private out: AudioNode | null = null;
+  private scareSilent = false;
+  private screamBuffer: AudioBuffer | null = null;
+  private screamSource: AudioBufferSourceNode | null = null;
+  private screamLoading: Promise<void> | null = null;
+  setScareSilence(silent: boolean): void {
+    this.scareSilent = silent;
+    if (this.ctx && this.out instanceof GainNode) {
+      this.out.gain.cancelScheduledValues(this.ctx.currentTime);
+      this.out.gain.setTargetAtTime(silent ? 0 : 1, this.ctx.currentTime, silent ? .015 : .15);
+    }
+    if (silent) { this.stopSteps(); this.distantSteps?.stop(); }
+  }
+  stopWatchmanScare(): void { this.screamSource?.stop(); this.screamSource = null; }
+  /** Pre-rendered vocal shriek: irregular glottal pulses, breath and scream formants. */
+  private prepareScream(): Promise<void> {
+    return this.screamLoading ??= (async () => {
+      const rate = 44100, length = Math.ceil(rate * 1.4);
+      const offline = new OfflineAudioContext(1, length, rate);
+      const raw = offline.createBuffer(1, length, rate), data = raw.getChannelData(0);
+      const random = rng(817); let phase = 0;
+      for (let i = 0; i < length; i++) {
+        const t = i / rate;
+        phase += (330 + 170 * Math.exp(-t * 2) + 45 * Math.sin(t * 47) + 20 * (random() - .5)) / rate;
+        const envelope = Math.min(1, t / .012) * Math.min(1, (1.4 - t) / .16);
+        data[i] = ((2 * (phase % 1) - 1) * .65 + (random() * 2 - 1) * .35) * envelope;
+      }
+      const source = offline.createBufferSource(); source.buffer = raw;
+      for (const [frequency, q, level] of [[850, 5, .6], [1650, 7, .35], [2850, 9, .2]]) {
+        const filter = offline.createBiquadFilter(); filter.type = 'bandpass'; filter.frequency.value = frequency; filter.Q.value = q;
+        const gain = offline.createGain(); gain.gain.value = level;
+        source.connect(filter); filter.connect(gain); gain.connect(offline.destination);
+      }
+      source.start(); this.screamBuffer = await offline.startRendering();
+      const samples = this.screamBuffer.getChannelData(0); let peak = .001;
+      for (const value of samples) peak = Math.max(peak, Math.abs(value));
+      for (let i = 0; i < samples.length; i++) samples[i] *= .8 / peak;
+    })();
+  }
+
   private ambience: { mode: AmbienceMode; layers: AmbienceLayer[]; gain: GainNode } | null = null;
   private noiseBuf: AudioBuffer | null = null;
   private brownBuf: AudioBuffer | null = null;
   private listenerYaw = 0;
+  private listener = { x: 0, y: 0, z: 0 };
+  private upperFloor = false;
+  private edgeSilent = false;
+  private upperTimer = 2;
+  private upperWind: { src: AudioBufferSourceNode; filter: BiquadFilterNode; g: GainNode } | null = null;
+  private upperDrone: { src: AudioBufferSourceNode; filter: BiquadFilterNode; g: GainNode } | null = null;
+  private upperPan: StereoPannerNode | null = null;
+  setUpperFloor(active: boolean, edge: boolean): void {
+    if (edge !== this.edgeSilent) {
+      this.edgeSilent=edge;
+      Howler.volume(edge ? 0 : settings.volume);
+      if(edge) { this.distantSteps?.stop(); this.stopSteps(); }
+    }
+    if(active !== this.upperFloor) {
+      this.upperFloor=active; this.upperTimer=2;
+      if(!active) {
+        this.upperWind?.src.stop(); this.upperDrone?.src.stop(); this.upperPan?.disconnect();
+        this.upperWind=null; this.upperDrone=null; this.upperPan=null;
+      }
+    }
+    if(active && !this.upperWind && this.ctx && this.out && this.brownBuf && this.noiseBuf) {
+      this.upperPan=this.ctx.createStereoPanner(); this.upperPan.connect(this.out);
+      this.upperWind=this.loopSource(this.noiseBuf,this.upperPan,'bandpass',420,1.2,0);
+      // Non-tonal structural rumble, not a musical cue.
+      this.upperDrone=this.loopSource(this.brownBuf,this.upperPan,'lowpass',75,.8,.11);
+    }
+    if(this.upperWind && this.upperPan && this.ctx) {
+      const s=this.spatial(8,13,3);
+      this.upperPan.pan.setTargetAtTime(s.pan,this.ctx.currentTime,.3);
+      this.upperWind.g.gain.setTargetAtTime(.12*s.gain,this.ctx.currentTime,2.5);
+    }
+  }
+  private groundFloor = false;
+  private groundMix: 'build' | 'silence' | 'calm' = 'build';
+  private groundRandom = rng(51);
+  private groundTimer = 3;
+  private distantSteps: Howl | null = null;
+
+  setGroundFloor(active: boolean): void {
+    if (active === this.groundFloor) return;
+    this.groundFloor = active;
+    this.groundTimer = 3;
+    if (!active) this.distantSteps?.stop();
+    this.applyGroundMix();
+  }
+
+  setGroundMix(mix: 'build' | 'silence' | 'calm'): void {
+    this.groundMix = mix;
+    this.groundTimer = mix === 'calm' ? 12 : 3;
+    if (mix === 'silence') this.distantSteps?.stop();
+    this.applyGroundMix();
+  }
+
+  private applyGroundMix(): void {
+    if (!this.ctx || this.ambience?.mode !== 'building') return;
+    const gain = this.ambience.gain.gain;
+    const level = !this.groundFloor ? 1 : this.groundMix === 'silence' ? 0 : this.groundMix === 'calm' ? 0.18 : 0.38;
+    gain.cancelScheduledValues(this.ctx.currentTime);
+    gain.setValueAtTime(gain.value, this.ctx.currentTime);
+    gain.linearRampToValueAtTime(level, this.ctx.currentTime + (level === 0 ? 0.12 : 1.5));
+  }
+
+  setListenerPosition(x: number, y: number, z: number): void {
+    this.listener.x = x; this.listener.y = y; this.listener.z = z;
+  }
+
+  private spatial(x: number, y: number, z: number): { pan: number; gain: number } {
+    const dx = x - this.listener.x, dy = y - this.listener.y, dz = z - this.listener.z;
+    return { pan: this.panFor(dx, dz), gain: 1 / (1 + Math.hypot(dx, dy, dz) * 0.12) };
+  }
+
+  knockAt(x: number, y: number, z: number, volume = 0.22): void {
+    const s = this.spatial(x, y, z);
+    this.knock(volume * s.gain, s.pan);
+  }
+
+  footstepAt(x: number, y: number, z: number): void {
+    this.distantSteps ??= new Howl({
+      src: [`${import.meta.env.BASE_URL}audio/freesound_community-loud-footsteps-62038.mp3`],
+      volume: 0.12, sprite: { step: [1040, 300] },
+    });
+    if (this.scareSilent) return;
+    const s = this.spatial(x, y, z);
+    const id = this.distantSteps.play('step');
+    this.distantSteps.volume(0.12 * s.gain, id);
+    this.distantSteps.stereo(s.pan, id);
+  }
   private randomTimer = 2;
   private tickActive = false;
   private tickTimer = 0;
@@ -43,7 +170,8 @@ export class AudioEngine {
     this.createSteps();
     this.ctx = (Howler.ctx as AudioContext) ?? null;
     if (!this.ctx) return;
-    this.out = (Howler.masterGain as GainNode) ?? this.ctx.destination;
+    const bus = this.ctx.createGain(); bus.connect((Howler.masterGain as GainNode) ?? this.ctx.destination);
+    this.out = bus; this.setScareSilence(this.scareSilent);
     this.started = true;
     void this.ctx.resume();
     this.noiseBuf = this.makeNoise(2, false);
@@ -60,6 +188,7 @@ export class AudioEngine {
 
   async preload(): Promise<void> {
     this.init();
+    await this.prepareScream();
     if (!this.steps) this.createSteps();
     const trainFile = 'arunangshubanerjee-indian-train-sound-from-vestibule-realistic-interior-noise-314562.mp3';
     if (!this.trainLoop) this.trainLoop = this.playFile(trainFile, 0.3, true);
@@ -107,7 +236,7 @@ export class AudioEngine {
       this.titleMusic.volume(0);
       this.titleMusicId = this.titleMusic.play();
     }
-    this.titleMusic.fade(this.titleMusic.volume(), 0.5, 2000, this.titleMusicId);
+    this.titleMusic.fade(this.titleMusic.volume(), 0.6, 2000, this.titleMusicId);
   }
 
   stopTitleMusic(): void {
@@ -209,7 +338,7 @@ export class AudioEngine {
   trainBrake() { this.noise(2.4, 1800, 0.12, 'bandpass', 0, 3); this.tone(920, 300, 2.2, 'sawtooth', 0.05); this.noise(2.0, 260, 0.25, 'lowpass'); }
   paChime() { this.tone(523.25, 523.25, 0.5, 'sine', 0.14); this.tone(659.25, 659.25, 0.7, 'sine', 0.14, 0, 0.26); this.noise(1.4, 2600, 0.02, 'bandpass'); }
   footstep(_surface: 'concrete' | 'mud' | 'metal' | 'wood' = 'concrete') {
-    if (this.steps?.state() !== 'loaded') return;
+    if (this.scareSilent || this.steps?.state() !== 'loaded') return;
     this.steps.stop();
     this.steps.play(`step${Math.floor(Math.random() * 4)}`);
   }
@@ -252,6 +381,13 @@ export class AudioEngine {
     mix.connect(this.pan(pan));
     src.start(now); src.stop(now + dur + 0.1);
     this.tone(104, 84, dur, 'sawtooth', 0.04 * strength, pan);
+  }
+  watchmanScare(): void {
+    if (!this.ctx || !this.screamBuffer) return;
+    this.stopWatchmanScare();
+    const source = this.ctx.createBufferSource(); source.buffer = this.screamBuffer;
+    source.connect((Howler.masterGain as GainNode) ?? this.ctx.destination);
+    source.start(); this.screamSource = source;
   }
   clockTick() { this.tone(1200, 900, 0.025, 'square', 0.05); }
   creak(pan = 0) { this.tone(240 + Math.random() * 80, 150, 0.7, 'sawtooth', 0.03, pan); this.noise(0.6, 900, 0.025, 'bandpass', pan, 6); }
@@ -346,11 +482,21 @@ export class AudioEngine {
       addNoise(false, 'bandpass', 600, 0.02, 1, { rate: 0.05, depth: 0.015, target: 'gain' });
     }
     this.ambience = { mode, layers, gain: master };
+    this.applyGroundMix();
   }
 
   /** per-frame: pause-aware clock ticks, heartbeat, and random ambience one-shots */
   update(dt: number, paused = false): void {
-    if (!this.ctx || paused) return;
+    if (!this.ctx || paused || this.edgeSilent || this.scareSilent) return;
+    if(this.upperFloor) {
+      this.upperTimer-=dt;
+      if(this.upperTimer<=0) {
+        if(this.groundRandom()<.5) this.footstepAt(this.listener.x+Math.sin(this.listenerYaw)*3,this.listener.y+2,this.listener.z+Math.cos(this.listenerYaw)*3);
+        else {const s=this.spatial(-3.8,12,-18.5);this.tone(1600,500,.12,'sine',.05*s.gain,s.pan);}
+        this.upperTimer=3+this.groundRandom()*5;
+      }
+      return;
+    }
     if (this.tickActive) {
       this.tickTimer -= dt;
       if (this.tickTimer <= 0) { this.clockTick(); this.tickTimer = 1.0; }
@@ -364,6 +510,15 @@ export class AudioEngine {
       }
     }
     if (!this.ambience) return;
+    if (this.groundFloor && this.ambience.mode === 'building') {
+      this.groundTimer -= dt;
+      if (this.groundMix === 'silence' || this.groundTimer > 0) return;
+      const drip = this.groundRandom() < 0.65;
+      const source = drip ? this.spatial(-1.5, 0.2, -3.5) : this.spatial(2.3, 0.5, 2.2);
+      if (drip) this.drip(source.pan); else this.creak(source.pan);
+      this.groundTimer = (this.groundMix === 'calm' ? 10 : 4) + this.groundRandom() * 7;
+      return;
+    }
     this.randomTimer -= dt;
     if (this.randomTimer > 0) return;
     const m = this.ambience.mode;

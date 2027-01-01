@@ -91,9 +91,11 @@ export class Director {
     this.memory.stop();
     this.g.hots = []; this.triggers = [];
     this.g.audio.startTicking(false); this.g.audio.setHeartbeat(0);
+    this.g.audio.setGroundMix('build');
     this.g.ui.setMemoryTint(false); this.g.ui.setCinematic(false); this.g.ui.setBellBadge(false);
     this.g.memoryTarget = 0; this.g.memoryAmount = 0; this.g.glitch = 0; this.g.fearTarget = 0; this.g.baseFear = 0; this.g.fear = 0;
     this.g.camMode = 'player'; this.g.hold = false; this.g.followOn = false; this.g.resetQuirks();
+    this.g.watchmanScare.reset();
     this.g.setFlashlight(false); this.g.flashOn = false;
     this.g.controlEnabled = false; this.g.sprintAllowed = false;
     this.g.shake = 0; this.g.showAarav(false);
@@ -422,20 +424,36 @@ export class Director {
     for (const n of ['ROHAN', 'SANA', 'KABIR', 'MEERA'] as CharName[]) { const c = g.cast[n]; c.root.userData.fixedLook = false; c.root.userData.fixedPos = true; }
     this.kabirSweep = false;
     g.ui.setCinematic(false);
-    g.controlEnabled = true; g.followOn = false;
+    g.controlEnabled = false; g.followOn = false;
     this.setObj('SCENE 5 — INSIDE THE BUILDING', 'Explore the hall. Press F to use your flashlight. The staircase is at the far end.');
     g.ui.toast('F — flashlight   ·   Shift — jog   ·   E — interact');
     await w(g.ui.fade(false, 900));
     // the group enters one by one, spreading slightly but staying in view
-    void g.cast.ROHAN.walkTo([[0.5, 5.0], [-1.2, 2.3]], 1.5);
+    void g.cast.ROHAN.walkTo([[-0.4, 5.0], [-1.2, 2.3]], 1.5);
     await w(g.wait(0.9));
-    void g.cast.SANA.walkTo([[0.5, 5.0], [1.3, 2.0]], 1.5);
+    g.audio.footstepAt(-0.4, 0, 5);
+    void g.cast.SANA.walkTo([[-0.4, 5.0], [1.3, 2.0]], 1.5);
     await w(g.wait(0.9));
-    void g.cast.KABIR.walkTo([[0.5, 5.0], [-0.3, 0.9]], 1.5);
+    g.audio.footstepAt(-0.4, 0, 5);
+    void g.cast.KABIR.walkTo([[-0.4, 5.0], [-0.3, 0.9]], 1.5);
     await w(g.wait(0.9));
-    void g.cast.MEERA.walkTo([[0.5, 5.0], [0.9, 1.6]], 1.3);
+    g.audio.footstepAt(-0.4, 0, 5);
+    await w(g.cast.MEERA.walkTo([[-0.4, 5.0], [0.9, 1.6]], 1.3));
+    await w(g.until(() => ['ROHAN', 'SANA', 'KABIR', 'MEERA'].every(n => g.cast[n as CharName].root.position.z < 3)));
+    g.ui.setCinematic(true);
+    await w(g.camTo(v3(0, 1.65, 1.0), v3(0, 1.6, 5.4), 0.7, 62));
+    // Let the last creak decay, then hold silence before the existing scare.
+    g.audio.setGroundMix('silence');
+    await w(g.wait(1.8));
+    this.slammed = true;
+    g.bld.slamEntrance(); g.fearPulse(0.5, 2.5);
+    await w(g.wait(0.5));
+    g.audio.setGroundMix('calm');
+    g.fearTarget = 0.08; g.baseFear = 0.08;
+    await w(this.dialogue.play(S.SCENE5_SLAM));
+    await w(g.camToPlayer(0.6));
+    g.ui.setCinematic(false); g.controlEnabled = true;
     void this.dialogue.play(S.SCENE5);
-    await w(g.wait(3.2));
     for (const n of ['SANA', 'KABIR', 'MEERA'] as CharName[]) g.cast[n].root.userData.fixedPos = false;
     g.followOn = true;
     // Rohan leads ahead to the foot of the west staircase and shines his torch up the steps
@@ -452,6 +470,7 @@ export class Director {
     g.ui.setFlashButtonVisible(true);
     g.enterEnv('bld'); g.bld.reset();
     g.bld.applyFlags(flags);
+    g.audio.setGroundMix('calm');
     g.audio.setAmbience('building');
     g.flashOn = true; g.fearTarget = 0.15; g.baseFear = 0.15;
     this.slammed = true; this.whispered = true; this.photoSeen = flags.clothLifted; this.scene8Played = flags.sealedUnlocked;
@@ -474,14 +493,12 @@ export class Director {
     const g = this.g;
     this.registerBuildingHots();
     this.triggers = [
-      { id: 'slam', done: this.slammed, test: () => g.phase === 'BUILDING' && g.player.feet.z < 0.6 && g.player.feet.y < 1, fn: () => { this.slammed = true; g.bld.slamEntrance(); g.fearPulse(0.5, 2.5); } },
       { id: 'meera', done: this.whispered, test: () => g.phase === 'BUILDING' && Math.hypot(g.player.feet.x + 2.4, g.player.feet.z + 1.6) < 2.1 && g.player.feet.y < 1, fn: () => { this.whispered = true; void this.dialogue.play(S.SCENE5_MEERA); } },
     ];
     if (!resumed || !flags.knockTriggered) {
-      const t0 = g.elapsed;
       this.fire(async () => { await w(g.wait(75)); if (!flags.knockTriggered) void this.dialogue.play(S.HINT_STAIRS); });
-      await w(g.until(() => g.player.feet.y < 1 && g.player.feet.z < -6.2));
-      void t0;
+      // Recovery time prevents rushing straight from the slam into the next story beat.
+      await w(Promise.all([g.wait(12), g.until(() => g.player.feet.y < 1 && g.player.feet.z < -6.2)]));
       await this.scene6(w);
     } else {
       g.quirks.meeraVanish = true;
@@ -504,11 +521,11 @@ export class Director {
     this.setObj('SCENE 6 — THE KNOCKING ABOVE', 'Something is above you. Find the source — the stairs are the obvious way.');
     for (const n of ['ROHAN', 'SANA', 'KABIR', 'MEERA'] as CharName[]) g.cast[n].frozen = true;   // all idle animation stops at once
     g.audio.startTicking(false);
-    g.audio.knock(0.16, -0.6); g.bld.dropFrame();
+    g.audio.knockAt(-1.9, Y2, -14, 0.16); g.bld.dropFrame();
     await w(g.wait(1.5));
-    g.audio.knock(0.26, -0.3); g.fearTarget = 0.35;
+    g.audio.knockAt(-1.9, Y2, -14, 0.26); g.fearTarget = 0.35;
     await w(g.wait(1.5));
-    g.audio.knock(0.4, -0.05); g.shake = 0.3; g.fearTarget = 0.5;
+    g.audio.knockAt(-1.9, Y2, -14, 0.4); g.shake = 0.3; g.fearTarget = 0.5;
     await w(g.wait(1.2));
     await w(this.dialogue.play(S.SCENE6_A));
     for (const n of ['ROHAN', 'SANA', 'KABIR', 'MEERA'] as CharName[]) g.cast[n].frozen = false;
@@ -564,7 +581,7 @@ export class Director {
       hot('sealed', '[E] Try the sealed door', POS.sealedDoor, () => { g.audio.knock(0.1); g.ui.toast('Locked. A latch inside is waiting for evidence — search the records room.'); }, () => !flags.sealedUnlocked, [], 3.2, 1.0),
       hot('clock', '[E] Inspect the stopped clock & brass bell', POS.clock, () => this.useClock(), () => flags.sealedUnlocked && !flags.clockSolved, [b.clockMesh], 4.4, 0.9),
       hot('bell', '[E] Take the brass bell', POS.bell, () => this.takeBell(), () => flags.clockSolved && !flags.hasBell && g.phase === 'BUILDING' && g.controlEnabled && this.bellResolve !== null, [], 3.4, 1.0),
-      hot('door_locked', '[E] Try the jammed entrance door', POS.doorInside, () => { g.audio.knock(0.18); g.audio.latch(); g.ui.toast('Jammed shut from the outside. It will not budge.'); }, () => g.phase === 'BUILDING' && this.slammed, [], 2.8, 0.9),
+      hot('door_locked', '[E] Try the jammed entrance door', POS.doorInside, () => { g.audio.knockAt(0, 1.4, 5.0, 0.18); g.audio.latch(); g.ui.toast('Jammed shut from the outside. It will not budge.'); }, () => g.phase === 'BUILDING' && this.slammed, [], 2.8, 0.9),
       hot('exit', '[E] Reach the entrance door', POS.doorInside, () => this.fire(() => this.scene11()), () => g.phase === 'ESCAPE', [], 4.2, 1.1),
     ];
     g.setHots(list);
@@ -572,14 +589,12 @@ export class Director {
 
   private async examineClue(id: ClueId, title: string, body: string): Promise<void> {
     const g = this.g;
-    g.audio.paper();
     this.addClue(id);
-    await g.ui.inspect({ title, body: `${body}\n\n(Added to Journal)` });
+    await g.ui.inspect({ title, body: `${body}\n\n(Added to Journal)`, kind: id === 'ticket' ? 'ticket' : 'register' });
     this.checkClues();
   }
   private async examineOptional(id: OptionalId, title: string, body: string): Promise<void> {
     const g = this.g;
-    g.audio.paper();
     const isNew = !flags.OPTIONALS.has(id);
     flags.OPTIONALS.add(id);
     progress.idleSeconds = 0;
@@ -587,7 +602,7 @@ export class Director {
       g.ui.toast(`Journal updated — memory ${flags.OPTIONALS.size}/3`);
       saveCheckpoint('building');
     }
-    await g.ui.inspect({ title, body: `${body}\n\n(Added to Journal)` });
+    await g.ui.inspect({ title, body: `${body}\n\n(Added to Journal)`, kind: id === 'news' ? 'newspaper' : id });
     if (isNew) {
       const react = id === 'news' ? S.OPT_NEWS_REACT : id === 'cassette' ? S.OPT_CASSETTE_REACT : S.OPT_NOTE_REACT;
       void this.dialogue.play(react);
@@ -1035,13 +1050,18 @@ export class Director {
   /** the Watchman is only ever a silhouette at the end of a long sightline */
   private watchmanTick(dt: number, escaping: boolean): void {
     const g = this.g, wm = this.wm, m = g.bld.watchman;
+    if (!escaping && g.player.feet.y > Y3 - .4) {
+      if (wm.visible) { g.audio.setHeartbeat(0); g.fearTarget = g.baseFear; }
+      if (this.wmGlitch) { g.glitch = 0; this.wmGlitch = false; }
+      wm.visible = false; m.visible = false; return;
+    }
     const dir = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(g.player.pitch, g.player.yaw, 0, 'YXZ'));
     if (wm.visible) {
       wm.life -= dt;
       const to = m.position.clone().add(v3(0, 1.4, 0)).sub(g.camera.position);
       const dist = to.length();
       const facing = dir.dot(to.normalize());
-      m.visible = Math.random() > 0.04;
+      m.visible = true;
       if (facing > 0.94 && !settings.reducedFlashing) { g.glitch = 0.08; this.wmGlitch = true; }
       else if (this.wmGlitch) { g.glitch = 0; this.wmGlitch = false; }
       if (wm.life <= 0 || dist < 5.5 || facing < 0.25) {
@@ -1053,6 +1073,7 @@ export class Director {
       wm.cool -= dt;
       if (wm.cool <= 0 && !g.ui.modalOpen && g.camMode === 'player') {
         const fy = g.player.feet.y;
+        if (fy > Y3 + 1) return;
         const spots: THREE.Vector3[] = fy > Y3 - 1 ? [v3(0, Y3, 4.2), v3(1.4, Y3, 3.5), v3(9.8, Y3, -11.8)]
           : fy > Y2 - 1 ? [v3(0, Y2, -19.6), v3(-6.2, Y2, -19.4)] : [v3(0, 0, -18.6), v3(-1.6, 0, -17.8), v3(1.5, 0, 4.6)];
         const eye = g.camera.position;

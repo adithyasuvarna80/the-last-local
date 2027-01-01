@@ -88,6 +88,15 @@ export class Physics {
     return collider;
   }
 
+  /** Solid volume below a stair ramp, closing its otherwise passable sides. */
+  addStairWedge(x0: number, x1: number, z0: number, z1: number, top0: number, top1: number, group: Group): void {
+    const points = new Float32Array([x0,0,z0, x1,0,z0, x0,0,z1, x1,0,z1,
+      x0,top0,z0, x1,top0,z0, x0,top1,z1, x1,top1,z1]);
+    const desc = RAPIER.ColliderDesc.convexHull(points)!;
+    desc.setCollisionGroups(groups(group, 0xffff));
+    this.trackEnvironmentCollider(group, this.world.createCollider(desc));
+  }
+
   private trackEnvironmentCollider(group: Group, collider: RAPIER.Collider): void {
     const list = this.environmentColliders.get(group) ?? [];
     list.push(collider);

@@ -3,6 +3,8 @@
 // To use authored models instead, see assets.ts (GLB override hook).
 import * as THREE from 'three';
 import { glowSprite } from './util';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { clone } from 'three/addons/utils/SkeletonUtils.js';
 
 export type CharName = 'AARAV' | 'ROHAN' | 'SANA' | 'KABIR' | 'MEERA';
 export type HairStyle = 'short' | 'long' | 'tied' | 'cap';
@@ -577,24 +579,38 @@ export function createStrangers(): Character[] {
   return base.map((b, i) => new Character({ ...b, name: `STRANGER${i}` }));
 }
 
-/** Tall, thin, flat-black silhouette used for the unseen Watchman. Never lit, never detailed. */
-export function createWatchman(): THREE.Group {
-  const g = new THREE.Group();
-  const mat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.92, fog: true });
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 1.5, 4, 10), mat);
-  body.position.y = 1.35; g.add(body);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.115, 10, 10), mat);
-  head.scale.set(0.8, 1.25, 0.9); head.position.y = 2.35; g.add(head);
-  for (const s of [-1, 1]) {
-    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.035, 1.3, 3, 6), mat);
-    arm.position.set(s * 0.2, 1.25, 0); arm.rotation.z = s * 0.06; g.add(arm);
-    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 1.0, 3, 6), mat);
-    leg.position.set(s * 0.08, 0.55, 0); g.add(leg);
+
+/** Shared authored model with independent mist materials per apparition. */
+let watchmanAsset: Promise<THREE.Group> | undefined;
+export function createWatchman(solid = false): THREE.Group {
+  const g = new THREE.Group(); g.name = 'fog-watchman'; g.visible = false;
+  watchmanAsset ??= new GLTFLoader().loadAsync(new URL('../../assets/watchman/exports/watchman-scare.glb', import.meta.url).href).then(a => a.scene);
+  g.userData.loaded = watchmanAsset.then(source => {
+    const model = clone(source);
+    const box = new THREE.Box3().setFromObject(model);
+    const scale = 2.2 / box.getSize(new THREE.Vector3()).y;
+    model.scale.multiplyScalar(scale);
+    model.position.set(-(box.min.x + box.max.x) * .5 * scale, -box.min.y * scale, -(box.min.z + box.max.z) * .5 * scale);
+    model.traverse(o => {
+      if (!(o instanceof THREE.Mesh)) return;
+      o.castShadow = false;
+      o.morphTargetInfluences?.fill(0);
+      const mist = (original: THREE.Material) => {
+        const m = (original as THREE.MeshStandardMaterial).clone();
+        m.transparent = !solid; m.opacity = solid ? 1 : .68; m.depthWrite = solid;
+        if (!/MouthInterior|Teeth/.test(m.name)) { m.emissive.setHex(0x7294a5); m.emissiveIntensity = solid ? .045 : .22; }
+        m.roughness = 1; m.metalness = 0;
+        return m;
+      };
+      o.material = Array.isArray(o.material) ? o.material.map(mist) : mist(o.material);
+    });
+    g.add(model); g.userData.ready = true;
+  });
+  void g.userData.loaded.catch((error: unknown) => console.error('Watchman model failed to load', error));
+  for (let i = 0; !solid && i < 5; i++) {
+    const mist = glowSprite(0x7794a6, 1.15, .065);
+    mist.position.set(Math.sin(i * 2.4) * .22, .25 + i * .4, -.12);
+    mist.scale.y = .65; g.add(mist);
   }
-  // faint cold-mist rim behind the silhouette so it reads against pitch-black walls
-  const rim = glowSprite(0x2d4054, 2.3, 0.22);
-  rim.position.set(0, 1.55, -0.18);
-  g.add(rim);
-  g.visible = false;
   return g;
 }

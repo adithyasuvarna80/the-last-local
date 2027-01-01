@@ -147,14 +147,6 @@ body.touch #touch-ui { display: flex; }
 .choice-opt small { display: block; color: #9aa7b8; font-size: 12px; margin-top: 3px; }
 .choice-opt:disabled { opacity: 0.45; cursor: not-allowed; }
 
-.inspect-card {
-  background: #dfd3bc; color: #2b211a; border: 4px solid #6e5840; border-radius: 8px;
-  padding: 26px 28px; width: min(580px, 92vw); text-align: left; box-shadow: 0 20px 60px rgba(0,0,0,0.85);
-}
-.inspect-title { font-family: Georgia, serif; font-size: 22px; font-weight: 700; margin-bottom: 10px; border-bottom: 2px solid #9e8465; padding-bottom: 8px; }
-.inspect-body { font-family: Georgia, serif; font-size: 16px; line-height: 1.55; margin-bottom: 18px; }
-#photo-canvas { display: none; width: 100%; border: 3px solid #3c2f24; margin-bottom: 14px; background: #1c1916; }
-.inspect-btn { display: none; color: #2b211a; border-color: #7a6044; background: #cfc0a4; }
 
 .clock-panel {
   background: rgba(11, 15, 23, 0.96); border: 1px solid rgba(212, 155, 75, 0.6);
@@ -295,4 +287,38 @@ body.cinematic #subtitle-box { bottom: max(30px, 12vh); }
 
 /* Keep dialogue in the letterboxed image rather than under its black bars. */
 body.cinematic #hud { z-index: 35; }
-body.cinematic #subtitle-box { bottom: max(calc(11vh + 14px), 30px); max-height: calc(100dvh - 22vh - 28px); overflow-y: auto; }
+body.cinematic #subtitle-box { bottom: max(calc(11dvh + 18px), env(safe-area-inset-bottom, 0px)); max-height: calc(78dvh - 36px); }
+/* Anchor dialogue to the visible viewport, including mobile browser chrome. */
+#subtitle-box {
+  position: fixed; box-sizing: border-box;
+  bottom: max(24px, calc(env(safe-area-inset-bottom, 0px) + 12px));
+  width: min(760px, calc(100vw - 32px)); max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 48px); padding: 16px 22px 22px;
+  overflow-y: auto; overflow-wrap: anywhere;
+}
+#sub-speaker, #sub-text { overflow: visible; height: auto; }
+
+/* Physical objects sit over a frozen, defocused view of the place they were found. */
+body.inspecting-object #gl-canvas { filter: blur(7px) brightness(.38); }
+body.inspecting-object #hud, body.inspecting-object #reticle, body.inspecting-object #touch-ui { visibility: hidden; }
+#inspect-stage, #inspect-caption { display: none; }
+#inspect-modal.object-inspection { padding: 0; background: radial-gradient(ellipse, transparent 15%, #0007); }
+.object-inspection #inspect-stage { display: block; position: absolute; inset: 0; width: 100%; height: calc(100% - 110px); touch-action: none; cursor: grab; }
+.object-inspection #inspect-stage:active { cursor: grabbing; }
+.object-inspection #inspect-caption { display: block; position: absolute; bottom: max(20px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); width: min(640px, 90vw); color: #a8a599; text-align: center; font: 12px/1.5 system-ui, sans-serif; }
+#inspect-object-title { color: #d2cabb; letter-spacing: .1em; text-transform: uppercase; font-size: 11px; }
+#inspect-object-caption { margin: 8px 0; }
+#inspect-caption button { display: inline-block; background: none; border: 0; border-bottom: 1px solid #77766b; border-radius: 0; color: #c6c0b2; margin-left: 16px; padding: 4px; cursor: pointer; font: inherit; }
+#inspect-read-view { display: none; }
+#inspect-modal.reading #inspect-stage { visibility: hidden; }
+#inspect-modal.reading #inspect-read-view {
+  display: block; position: absolute; top: 8%; left: 50%; transform: translateX(-50%);
+  box-sizing: border-box; width: min(720px, 90vw); max-height: calc(84% - 140px);
+  overflow-y: auto; padding: 24px; color: #e6e0d3; background: #060909d9;
+  font: 20px/1.7 system-ui, sans-serif; text-align: left; white-space: pre-wrap;
+}
+#inspect-read-title { margin: 0 0 22px; font: 500 24px/1.4 Georgia, serif; }
+#inspect-read-body { margin: 0; }
+#inspect-read-view:focus { outline: 1px solid #77766b44; }
+#inspect-caption button:focus-visible { outline: 1px solid #b9ae97; outline-offset: 4px; }
+@media (max-width: 600px) { .object-inspection #inspect-stage { height: calc(100% - 155px); } #inspect-modal.reading #inspect-read-view { padding: 20px; font-size: 18px; } }

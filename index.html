@@ -92,16 +92,10 @@
     <div id="choice-lock-hint" class="hidden">Click to continue</div>
 
     <!-- Inspect modal -->
-    <div id="inspect-modal" class="overlay hidden">
-      <div class="inspect-card">
-        <div id="inspect-title" class="inspect-title"></div>
-        <canvas id="photo-canvas" width="480" height="260"></canvas>
-        <div id="inspect-body" class="inspect-body"></div>
-        <div class="btn-row" style="justify-content:flex-end;">
-          <button id="btn-flip-photo" class="btn-ghost inspect-btn" type="button">Flip photograph</button>
-          <button id="btn-close-inspect" class="btn-primary" type="button">Put down [E]</button>
-        </div>
-      </div>
+    <div id="inspect-modal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="inspect-object-title">
+      <canvas id="inspect-stage" aria-label="Drag to rotate the object; scroll to zoom"></canvas>
+      <article id="inspect-read-view" tabindex="0"><h2 id="inspect-read-title"></h2><p id="inspect-read-body"></p></article>
+      <div id="inspect-caption"><span id="inspect-object-title"></span><p id="inspect-object-caption"></p><span>Drag to rotate · Scroll to zoom</span><button id="inspect-read" type="button" aria-controls="inspect-read-view" aria-expanded="false">Read [R]</button><button id="inspect-put-down" type="button">Put down [E]</button></div>
     </div>
 
     <!-- Clock puzzle -->

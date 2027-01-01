@@ -108,6 +108,11 @@ export const SCENE5: Line[] = [
   L('SANA', 'Chup raho. Suno.', 2.4, 'ticking'),
   L('AARAV', 'Ticking? Ghadi toh kahin nahi hai...'),
 ];
+export const SCENE5_SLAM: Line[] = [
+  L('ROHAN', 'Kisne band kiya?', 2.4),
+  L('KABIR', 'Maine nahi... sab toh andar hain.', 3.0),
+  L('SANA', 'Saath rehna. Koi akela mat jaana.', 3.0),
+];
 export const SCENE5_MEERA: Line[] = [
   L('MEERA', 'Yahan pehle bhi log aaye the...', 3.2),
   L('AARAV', 'Kaun log? Kab?'),
